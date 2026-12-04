@@ -12,6 +12,20 @@ export const BROKERS = [
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+// 通信そのものが禁止された環境（Claude アプリ内のページなど）を見分ける
+const health = { blocked: false, listeners: [] };
+function markBlocked() {
+  if (health.blocked) return;
+  health.blocked = true;
+  for (const f of health.listeners) { try { f(); } catch (e) { /* noop */ } }
+}
+export function onNetBlocked(fn) { health.listeners.push(fn); if (health.blocked) fn(); }
+if (typeof document !== 'undefined') {
+  document.addEventListener('securitypolicyviolation', (e) => {
+    if (/^wss?:/i.test(e.blockedURI || '') || /connect-src/.test(e.effectiveDirective || e.violatedDirective || '')) markBlocked();
+  });
+}
+
 function varLen(n) {
   const out = [];
   do {
@@ -55,6 +69,7 @@ class MqttWs {
     try {
       ws = new WebSocket(this.url, ['mqtt']);
     } catch (e) {
+      if (e && e.name === 'SecurityError') markBlocked();
       this.schedule();
       return;
     }

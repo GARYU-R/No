@@ -2,7 +2,7 @@
 import { newMatch, resolve, legal, xPower, isBackwater, isDeath, DEFAULT_CFG as CFG, S, P, F, X, N } from './rules.js';
 import { ROSTER, Model } from './ai.js';
 import { Stage, drawPortrait, E } from './fx.js';
-import { Room, BROKERS, randomId, newRoomCode, digest, commitText } from './net.js';
+import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked } from './net.js';
 
 {
   const $ = (s) => document.querySelector(s);
@@ -759,6 +759,19 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText } from './net.
     lobbyUpdate();
   });
 
+  // 外部につなげないページ（Claude アプリ内など）では、通信対戦の代わりに公開版へ案内する
+  const framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  function netOff() {
+    setTimeout(() => {
+      if (battle && battle.mode === 'net') return;
+      if (room) leaveLobby();
+      $('#net-off').hidden = false;
+      $('#b-create').disabled = true;
+      $('#b-join').disabled = true;
+    }, 0);
+  }
+  onNetBlocked(netOff);
+
   function lobbyUpdate() {
     if (!room) return;
     if (battle && battle.mode === 'net') {
@@ -788,7 +801,10 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText } from './net.
       left: '相手が部屋を出ました',
     }[st] || '';
     let line = msg;
-    if (st === 'connecting' && Date.now() - room.started > 9000) line = 'つながりにくいようです。通信環境を確認してください（そのまま待つこともできます）';
+    if (st === 'connecting' && Date.now() - room.started > 9000) {
+      if (framed && room.links === 0) { netOff(); return; }
+      line = 'つながりにくいようです。通信環境を確認してください（そのまま待つこともできます）';
+    }
     if (st === 'searching' && Date.now() - room.started > 12000) line = '部屋が見つかりません。番号を確かめるか、相手に部屋を作ってもらってください';
     $('#room-status').textContent = line;
     $('#lb-op').textContent = o && st !== 'full' ? o.name : '……';

@@ -322,3 +322,6 @@ body.invert #app, body.invert #stage { filter: invert(1) contrast(1.15); }
 }
 .btn.beckon { animation: beckon 1s ease-in-out infinite; }
 @keyframes beckon { 50% { box-shadow: 0 0 0 5px rgba(200, 55, 45, .4); } }
+.lobby.net-off { width: auto; margin: 0 max(18px, calc((100% - 424px) / 2)); border: 2px dashed var(--shu); border-radius: 10px; padding: 14px 16px; background: rgba(246, 239, 223, .85); }
+.net-off-t { margin: 0; font: 400 20px/1.3 var(--f-brush); color: var(--shu); }
+.net-off .btn { text-decoration: none; text-align: center; }
