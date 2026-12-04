@@ -1,0 +1,17 @@
+{
+  "name": "一閃 —ISSEN—",
+  "short_name": "一閃",
+  "description": "音なしで遊べる、読み合い剣戟ゲーム",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ece2cc",
+  "theme_color": "#ece2cc",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ece2cc">
+<meta name="description" content="音なしで遊べる、スマホ向けの読み合い剣戟ゲーム。CPU勝ち抜き戦と、2台での通信対戦。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="一閃">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>一閃 —ISSEN—</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Shippori+Mincho+B1:wght@500;700;800&family=Yuji+Syuku&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+
+<main id="app">
+  <!-- タイトル -->
+  <section class="screen" id="s-title">
+    <div class="title-top">
+      <h1 class="logo"><span class="logo-1">一</span><span class="logo-2">閃</span></h1>
+      <div class="logo-seal">読合<br>剣戟</div>
+    </div>
+    <p class="tagline">伏せて、読んで、斬る。</p>
+    <div class="title-gap"></div>
+    <div class="menu">
+      <button class="btn btn-main" id="b-dojo"><b>道場</b><small>ひとりで勝ち抜き戦</small></button>
+      <button class="btn btn-ink" id="b-online"><b>対戦</b><small>ふたりで通信対戦</small></button>
+      <div class="menu-sub">
+        <button class="btn btn-ghost" id="b-howto">遊び方</button>
+        <button class="btn btn-ghost" id="b-settings">設定</button>
+      </div>
+    </div>
+    <p class="who"><span id="t-name"></span><span id="t-rank" class="rank"></span></p>
+  </section>
+
+  <!-- 道場（勝ち抜き） -->
+  <section class="screen" id="s-dojo" hidden>
+    <header class="bar">
+      <button class="icon" data-back aria-label="戻る">戻</button>
+      <h2>道場</h2>
+      <span class="bar-note" id="dojo-rank"></span>
+    </header>
+    <p class="lead">癖のある剣客を順に倒せ。登場時のひとことが、攻略のヒントになる。</p>
+    <ol class="ladder" id="ladder"></ol>
+  </section>
+
+  <!-- 通信対戦ロビー -->
+  <section class="screen" id="s-lobby" hidden>
+    <header class="bar">
+      <button class="icon" data-back aria-label="戻る">戻</button>
+      <h2>対戦</h2>
+      <span class="bar-note">2台で勝負</span>
+    </header>
+    <div class="lobby" id="lobby-start">
+      <button class="btn btn-main" id="b-create"><b>部屋を作る</b><small>番号を相手に送る</small></button>
+      <div class="join">
+        <label for="join-code">部屋番号</label>
+        <input id="join-code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0000">
+        <button class="btn btn-ink" id="b-join"><b>入る</b></button>
+      </div>
+      <p class="note">相手も同じページを開いて、同じ部屋番号に入るだけ。アプリやログインは不要です。</p>
+    </div>
+    <div class="lobby" id="lobby-room" hidden>
+      <p class="room-label">部屋番号</p>
+      <p class="room-code" id="room-code">----</p>
+      <div class="share-row" id="share-row">
+        <button class="btn btn-main btn-sm" id="b-share">招待を送る</button>
+        <button class="btn btn-ghost btn-sm" id="b-copy">リンクをコピー</button>
+      </div>
+      <div class="vs-card">
+        <div class="vs-side"><span class="vs-name" id="lb-me"></span><span class="vs-state" id="lb-me-st">準備中</span></div>
+        <div class="vs-mid">対</div>
+        <div class="vs-side"><span class="vs-name" id="lb-op">……</span><span class="vs-state" id="lb-op-st">待機中</span></div>
+      </div>
+      <p class="room-status" id="room-status">接続しています…</p>
+      <button class="btn btn-main" id="b-ready" disabled><b>準備OK</b></button>
+      <button class="btn btn-ghost btn-sm" id="b-leave">部屋を出る</button>
+    </div>
+  </section>
+
+  <!-- 対戦画面 -->
+  <section class="screen" id="s-battle" hidden>
+    <div class="hud hud-op">
+      <div class="hud-row">
+        <span class="h-name" id="op-name"></span>
+        <span class="h-title" id="op-title"></span>
+        <span class="wins" id="op-wins"></span>
+        <button class="icon icon-sm" id="b-bhelp" aria-label="遊び方">？</button>
+        <button class="icon icon-sm" id="b-quit" aria-label="やめる">退</button>
+      </div>
+      <div class="hud-row">
+        <span class="hp-n" id="op-hpn" aria-label="相手の体力"></span><div class="hp" id="op-hp"><i class="lag"></i><i class="cur"></i></div>
+        <div class="ki" id="op-ki"></div>
+      </div>
+      <div class="hud-row hud-status">
+        <span class="chip" id="op-status">思考中</span>
+        <span class="waver" id="op-waver" aria-label="相手が迷った回数"></span>
+        <span class="chip chip-red" id="op-back" hidden>背水</span>
+      </div>
+    </div>
+
+    <div class="stage-box" id="stage-box">
+      <p class="turn-label" id="turn-label"></p>
+      <p class="caption" id="caption"></p>
+    </div>
+
+    <div class="hud hud-me">
+      <div class="hud-row">
+        <span class="h-name" id="me-name"></span>
+        <span class="wins" id="me-wins"></span>
+        <span class="chip chip-red" id="me-back" hidden>背水</span>
+        <span class="chip chip-dark" id="death-chip" hidden>死闘 ダメージ+1</span>
+      </div>
+      <div class="hud-row">
+        <span class="hp-n hp-n-me" id="me-hpn" aria-label="自分の体力"></span><div class="hp hp-me" id="me-hp"><i class="lag"></i><i class="cur"></i></div>
+        <div class="ki" id="me-ki"></div>
+      </div>
+    </div>
+
+    <div class="tiles" id="tiles">
+      <button class="tile t-s" data-a="0"><span class="k">斬</span><span class="l">斬る</span><span class="h">溜・閃に勝つ</span></button>
+      <button class="tile t-p" data-a="1"><span class="k">受</span><span class="l">受ける</span><span class="h">斬に勝つ</span></button>
+      <button class="tile t-f" data-a="2"><span class="k">溜</span><span class="l">溜める</span><span class="h">気を貯める</span></button>
+      <button class="tile t-x" data-a="3"><span class="k">閃</span><span class="l" id="x-label">大技</span><span class="h" id="x-hint">受・溜に勝つ</span></button>
+      <p class="tiles-hint" id="tiles-hint">札をタップ → もう一度タップで決定</p>
+    </div>
+  </section>
+</main>
+
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<!-- 遊び方 -->
+<div class="modal" id="m-howto" hidden>
+  <div class="sheet sheet-tall">
+    <header class="sheet-head"><h2>遊び方</h2><button class="icon" data-close aria-label="閉じる">閉</button></header>
+    <div class="sheet-body">
+      <p class="lead">毎ターン、ふたり同時に4つの手から1つを伏せて選び、一斉に公開する。体力を0にすれば1本。<b>2本先取</b>で勝ち。</p>
+      <figure class="cycle">
+        <svg viewBox="0 0 300 250" role="img" aria-label="相性図：斬は閃に勝つ、閃は受に勝つ、受は斬に勝つ。溜は気を貯める。">
+          <defs>
+            <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c8372d"/></marker>
+          </defs>
+          <g fill="none" stroke="#c8372d" stroke-width="5" stroke-linecap="round" marker-end="url(#ar)">
+            <path d="M126 58 Q 70 95 64 150"/>
+            <path d="M92 196 Q 150 226 208 196"/>
+            <path d="M236 150 Q 230 95 174 58"/>
+          </g>
+          <g font-family="Yuji Syuku, serif" font-size="44" text-anchor="middle" fill="#1b1712">
+            <text x="150" y="56">斬</text>
+            <text x="56" y="206">閃</text>
+            <text x="244" y="206">受</text>
+            <text x="150" y="150" fill="#9a7a2c">溜</text>
+          </g>
+          <g font-family="Shippori Mincho B1, serif" font-size="13" text-anchor="middle" fill="#3a332b">
+            <text x="66" y="96">見切り</text>
+            <text x="150" y="240">受けごと斬る</text>
+            <text x="236" y="96">弾き返し</text>
+            <text x="150" y="172">気を貯める</text>
+          </g>
+        </svg>
+        <figcaption>矢印は「勝つ」向き。斬 → 閃 → 受 → 斬 の三すくみ。<br>溜は斬・閃をくらうと大ダメージだが、受には安全。</figcaption>
+      </figure>
+      <table class="rules">
+        <tr><th>斬 × 溜</th><td>会心：溜めた側に2ダメージ</td></tr>
+        <tr><th>斬 × 閃</th><td>見切り：閃の側に2ダメージ、気をすべて失う</td></tr>
+        <tr><th>斬 × 受</th><td>弾き返し：斬った側に2ダメージ、受けた側は気+1</td></tr>
+        <tr><th>斬 × 斬</th><td>相打ち：双方1ダメージ</td></tr>
+        <tr><th>受 × 溜</th><td>溜めた側は気+2</td></tr>
+        <tr><th>閃 × 受・溜</th><td>閃の威力ぶんダメージ</td></tr>
+        <tr><th>閃 × 閃</th><td>気が多い方の勝ち（差ぶんのダメージ）</td></tr>
+      </table>
+      <h3>閃の威力</h3>
+      <p>気を<b>すべて</b>使う。気1→2　気2→3　気3→5　気4→6　<b>気5→8（一撃必殺の「一閃」）</b></p>
+      <h3>逆転の仕掛け</h3>
+      <ul class="bul">
+        <li><b>背水</b>　体力3以下で、溜めの効果が倍・閃の威力+1</li>
+        <li><b>死闘</b>　ラウンドの10手目からは全ダメージ+1</li>
+        <li><b>雪辱</b>　ラウンドを落とした側は、次のラウンドを気1から始める</li>
+      </ul>
+      <h3>操作</h3>
+      <ul class="bul">
+        <li>札をタップで選ぶ → もう一度タップで決定。決めるまでは何度でも選び直せる</li>
+        <li>時間切れは「隙」（斬・閃をくらう）。選んである札があればそれで決定</li>
+        <li>相手が決めると「構えた」と出る。<b>迷い</b>の点は、相手が選び直した回数</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- 設定 -->
+<div class="modal" id="m-settings" hidden>
+  <div class="sheet">
+    <header class="sheet-head"><h2>設定</h2><button class="icon" data-close aria-label="閉じる">閉</button></header>
+    <div class="sheet-body">
+      <label class="field"><span>名前</span><input id="set-name" maxlength="10" autocomplete="off"></label>
+      <label class="switch"><input type="checkbox" id="set-haptic"><span>振動（対応端末のみ）</span></label>
+      <label class="switch"><input type="checkbox" id="set-lite"><span>演出を控えめにする（揺れ・閃光を弱める）</span></label>
+      <div class="stats" id="set-stats"></div>
+      <button class="btn btn-ghost btn-sm" id="b-reset">戦績を消す</button>
+    </div>
+  </div>
+</div>
+
+<!-- 名前入力（初回） -->
+<div class="modal" id="m-name" hidden>
+  <div class="sheet">
+    <header class="sheet-head"><h2>名を名乗れ</h2></header>
+    <div class="sheet-body">
+      <label class="field"><span>名前（10文字まで）</span><input id="name-input" maxlength="10" autocomplete="off" placeholder="名無しの剣客"></label>
+      <button class="btn btn-main" id="b-name-ok"><b>決める</b></button>
+    </div>
+  </div>
+</div>
+
+<!-- 対戦前 -->
+<div class="modal" id="m-intro" hidden>
+  <div class="sheet sheet-intro">
+    <canvas class="portrait" id="intro-portrait" width="240" height="240"></canvas>
+    <p class="intro-no" id="intro-no"></p>
+    <h2 class="intro-name" id="intro-name"></h2>
+    <p class="intro-quote" id="intro-quote"></p>
+    <p class="intro-note" id="intro-note"></p>
+    <div class="row">
+      <button class="btn btn-ghost" data-close>戻る</button>
+      <button class="btn btn-main" id="b-fight"><b>いざ勝負</b></button>
+    </div>
+  </div>
+</div>
+
+<!-- 結果 -->
+<div class="modal" id="m-result" hidden>
+  <div class="sheet sheet-result">
+    <div class="res-stamp" id="res-stamp">勝</div>
+    <p class="res-vs" id="res-vs"></p>
+    <div class="res-unlock" id="res-unlock" hidden></div>
+    <dl class="res-stats" id="res-stats"></dl>
+    <p class="res-tip" id="res-tip" hidden></p>
+    <div class="row row-wrap" id="res-buttons"></div>
+  </div>
+</div>
+
+<!-- 確認 -->
+<div class="modal" id="m-confirm" hidden>
+  <div class="sheet">
+    <div class="sheet-body">
+      <p class="confirm-text" id="confirm-text"></p>
+      <div class="row">
+        <button class="btn btn-ghost" id="confirm-no">やめる</button>
+        <button class="btn btn-main" id="confirm-yes"><b>はい</b></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<label id="haptic-label" aria-hidden="true"><input type="checkbox" switch id="haptic-switch" tabindex="-1"></label>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
