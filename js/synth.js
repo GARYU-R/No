@@ -1,7 +1,9 @@
 // 一閃 — 効果音の合成
 // 音声ファイルは使わない。すべての音をここで計算して作る（ブラウザと Node の両方で動く純粋な関数）。
 //   render(name, sr) → Float32Array（モノラル）または [左, 右]。値は -1〜1
-// 素材は4つ：木（拍子木）・皮（太鼓）・鉄（刀）・絃（琴/三味線）。そこに風切りと「裂ける」雑音を重ねる。
+// 素材は4つ：木（拍子木・札）・皮（太鼓）・鉄（刀）・絃（三味線）。そこに風切りと「裂ける」雑音を重ねる。
+// 方針：小さな出来事（操作・札・気）は、旋律を持たない乾いた短い音にする。
+//       鉄の響きと残響は大きな出来事（激突・会心・閃・一本）のために取っておき、その差で気持ちよさを出す。
 
 const TAU = Math.PI * 2;
 
@@ -157,6 +159,16 @@ function wood(k, f, tau, { click = 0.5, body = 0 } = {}) {
   if (click) mix(o, tick(k), 0, click);
   return norm(o);
 }
+// 板を叩く：音程を感じさせない木の一打（澄んだ「ポッ」にならないよう、雑音の鳴りと、消えるのが速い数本の鳴りで作る）。
+// f は鳴りの中心。スマホのスピーカーでも重さが分かるよう、500Hz より上に置く
+function knock(k, f, tau, { q = 2.2, hard = 0.4, low = 0.5, ring = 0.4 } = {}) {
+  const dur = Math.min(k.cap, tau * 7 + 0.02);
+  const o = burst(k, dur, 'bp', f, q, tau, 0.0003);
+  if (ring) mix(o, norm(k.modes(dur, [[f * 0.93, 1, tau * 0.6, 0.3], [f * 1.37, 0.8, tau * 0.45, 1.1], [f * 1.94, 0.6, tau * 0.35, 2], [f * 2.71, 0.4, tau * 0.28, 0.6]])), 0, ring);
+  if (low) mix(o, thump(k, f * 0.72, f * 0.34, { tp: tau * 0.8, tau: tau * 1.4, drv: 3 }), 0, low);
+  if (hard) mix(o, burst(k, 0.02, 'bp', Math.min(4200, f * 3.1), 1.1, 0.0028, 0.0002), 0, hard);
+  return norm(o);
+}
 // 低い一撃：音程が落ちる正弦波を歪ませる。
 // 包絡を歪みの前後に半分ずつ掛ける（前だけだと、歪みで潰れて低音が鳴りっぱなしになる）
 function thump(k, f0, f1, { tp = 0.02, tau = 0.08, drv = 2.5, att = 0.001, dur } = {}) {
@@ -182,14 +194,6 @@ function skin(k, f, tau, { slap = 0.9, stick = 0.35, bend = 0.9, drv = 1.8, knoc
   if (slap) mix(o, norm(mul(k.filt(k.noise(0.12), 'lp', k.glide(0.12, 1900, 320, 0.6), 0.8), k.perc(0.12, 0.022, 0.0006))), 0, slap);
   if (stick) mix(o, burst(k, 0.02, 'bp', 2600, 1.2, 0.003, 0.0002), 0, stick);
   return norm(o);
-}
-// 鼓：ポン（音程がしゃくり上がって f に落ち着く）
-function pon(k, f = 294, tau = 0.13) {
-  const dur = Math.min(k.cap, tau * 6), n = k.len(dur), fr = new Float32Array(n);
-  for (let i = 0; i < n; i++) fr[i] = f * (1 - 0.3 * Math.exp(-(i / k.sr) / 0.03));
-  const o = mul(k.sine(dur, fr), k.perc(dur, tau, 0.001));
-  mix(o, burst(k, 0.04, 'bp', 1300, 0.9, 0.01), 0, 0.45);
-  return norm(k.drive(o, 1.4));
 }
 // 鉄：刀。倍音が整数比にならない「キィン」。うなり（beat）で揺らぐ
 function metal(k, base, { n = 9, tau = 0.3, beat = 0.004, tilt = 0.3, dur } = {}) {
@@ -303,6 +307,8 @@ function xhit(k, s) {
     return parts;
   })), 1.3 + 0.7 * s);
 }
+// 閃の溜めの音（xCharge）が高まりきる位置（秒）。鳴らす側は、暗転の瞬間がここに来るよう途中から鳴らす
+export const XCHARGE_PEAK = 0.9;
 // 気を溜める「ゴゴゴ…」。0.24秒で満ちる（演出で気が増える瞬間に合わせてある）
 function charge(k, s) {
   const D = 0.56, n = k.len(D), sr = k.sr, T = 0.24;
@@ -325,19 +331,23 @@ const N = {
   D3: 146.83, D4: 293.66, Eb4: 311.13, G4: 392, A4: 440, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, B5: 987.77,
   D6: 1174.66, E6: 1318.51, G6: 1567.98, A6: 1760, D7: 2349.32,
 };
-// 気が増えた音：琴の一音。段が上がるほど高い
-function kiNote(k, f, top = false) {
-  return lay(k, top ? 1.4 : 0.9, () => {
-    const n = k.len(0.3), fr = new Float32Array(n);
-    for (let i = 0; i < n; i++) fr[i] = f * (1 - 0.2 * Math.exp(-(i / k.sr) / 0.014));
+// 気が増えた音：吸い込んで灯る「シュボッ」。旋律は持たせず、段が上がるほど明るく鋭くなる。
+// 五つ目（満ちた）だけ、刃が光る細い鉄の音と重い一打が付く
+function kiUp(k, lv) {
+  const u = (lv - 1) / 4, top = lv >= 5;
+  return lay(k, top ? 1.3 : 0.34, () => {
+    const D = 0.09, at = D * 0.78;
+    const suck = norm(mul(k.filt(k.noise(D), 'bp', k.glide(D, 900 + 500 * u, 2600 + 1900 * u, 1.3), 2.4), k.hill(D, 0.78, 1.3)));
     const parts = [
-      [0, 1, pluck(k, f, { tau: 0.45, bright: 1.1 })],
-      [0, 0.35, mul(k.sine(0.3, fr), k.perc(0.3, 0.1, 0.002))], // 下からしゃくり上げる「ポァ」
-      [0, 0.12, burst(k, 0.04, 'hp', 6000, 0.7, 0.012)],
+      [0, 0.6, suck],                                                                             // 吸い込む「シュ」
+      [at, 1, knock(k, 700 + 330 * u, 0.02, { q: 1.5, hard: 0.35 + 0.25 * u, low: 0.45, ring: 0.25 })], // 灯る「ボッ」
+      [at, 0.5, burst(k, 0.09, 'lp', 1500 + 900 * u, 0.8, 0.014, 0.0006)],
     ];
     if (top) {
-      parts.push([0.07, 0.6, pluck(k, N.A6, { tau: 0.4 })], [0.14, 0.6, pluck(k, N.D7, { tau: 0.5 })]);
-      parts.push([0, 0.16, norm(mul(k.filt(k.noise(0.5), 'hp', 6500), grains(k, 0.5, 26, 0, 0.36, 0.003, 0.012)))]); // 鈴
+      parts.push([at, 0.55, thump(k, 300, 96, { tp: 0.03, tau: 0.1, drv: 3.4 })]);                 // 重い一打
+      parts.push([at, 0.7, burst(k, 0.16, 'bp', 620, 1.2, 0.04, 0.0005)]);
+      parts.push([at + 0.02, 0.45, norm(k.modes(1.1, [[4186, 0.6, 0.32, 0.4], [4203, 0.35, 0.28, 1.3], [6270, 0.45, 0.22, 2], [8400, 0.25, 0.15, 0.7]]))]); // 刃が光る「キィン」
+      parts.push([at + 0.02, 0.3, burst(k, 0.02, 'hp', 6000, 0.7, 0.004, 0.0002)]);
     }
     return parts;
   });
@@ -357,52 +367,84 @@ function gust(k, sec, fc, q) {
 
 // ---- 音の一覧 --------------------------------------------------------------
 const RECIPES = {
-  // 操作
-  tap: (k) => wood(k, 900, 0.011, { click: 0.35 }),
-  select: (k) => wood(k, 720, 0.017, { click: 0.4, body: 0.35 }),
-  lock: (k) => lay(k, 0.3, () => [
-    [0, 1, wood(k, 620, 0.03, { click: 0.7, body: 0.5 })],
-    [0, 0.5, thump(k, 420, 230, { tp: 0.012, tau: 0.04, drv: 2.5 })],
-    [0, 0.22, k.modes(0.08, [[3900, 1, 0.012, 1], [5600, 0.6, 0.009, 2], [7400, 0.4, 0.006, 0]])],
+  // 操作：どれも乾いた木と板の音。音程を感じさせないよう、鳴りはごく短くする
+  // 小さなボタン：板を指で叩く「コッ」
+  tap: (k) => knock(k, 640, 0.009, { hard: 0.3, low: 0.45 }),
+  // 札を選ぶ：駒を盤に置く「パチ」。どの手でも同じ音
+  select: (k) => lay(k, 0.16, () => [
+    [0, 0.3, tick(k, 0.001, 2400)],
+    [0, 1, knock(k, 780, 0.012, { q: 2.4, hard: 0.45, low: 0.6 })],
   ]),
-  oppLock: (k) => k.filt(lay(k, 0.3, () => [
-    [0, 1, wood(k, 430, 0.034, { click: 0.4, body: 0.6 })],
-    [0, 0.5, thump(k, 330, 180, { tp: 0.012, tau: 0.045, drv: 2 })],
-  ]), 'lp', 2600),
+  // 札を決める：叩きつける「ダン!」
+  lock: (k) => k.drive(norm(lay(k, 0.36, () => [
+    [0, 0.6, tick(k, 0.0014, 2000)],
+    [0, 1, knock(k, 700, 0.024, { q: 1.5, hard: 0.5, low: 0.2 })],                                   // 盤ごと鳴る
+    [0, 0.6, burst(k, 0.06, 'bp', 1500, 1, 0.01, 0.0002)],                                         // 叩きつけた「パ」
+    [0, 0.45, thump(k, 420, 150, { tp: 0.016, tau: 0.05, drv: 3.5 })],
+    [0, 0.25, norm(mul(k.filt(k.noise(0.12), 'lp', k.glide(0.12, 1700, 320, 0.6), 0.8), k.perc(0.12, 0.022, 0.0006)))],
+  ])), 1.3),
+  // 相手が決めた：同じ音が、少し遠くで鳴る
+  oppLock: (k) => k.filt(lay(k, 0.36, () => [
+    [0, 1, knock(k, 620, 0.026, { q: 1.5, hard: 0.3, low: 0.3 })],
+    [0, 0.35, thump(k, 360, 140, { tp: 0.016, tau: 0.05, drv: 3 })],
+    [0, 0.25, norm(mul(k.filt(k.noise(0.12), 'lp', k.glide(0.12, 1300, 300, 0.6), 0.8), k.perc(0.12, 0.024, 0.0008)))],
+  ]), 'lp', 2400),
+  // 相手が迷った：足の位置を直す「ザッ」
   drop: (k) => {
-    const o = mul(k.sine(0.1, k.glide(0.1, 640, 1500, 0.5)), k.perc(0.1, 0.03, 0.003));
-    return mix(o, mul(k.sine(0.1, k.glide(0.1, 1280, 3000, 0.5)), k.perc(0.1, 0.02, 0.003)), 0, 0.2);
+    const D = 0.11, e = k.hill(D, 0.25);
+    const lf = k.filt(k.noise(D), 'lp', 220, 0.7), m = peak(lf) || 1;
+    for (let i = 0; i < e.length; i++) e[i] *= 0.4 + 0.6 * Math.min(1, (Math.abs(lf[i]) / m) * 2.4);
+    return mul(k.filt(k.noise(D), 'bp', k.glide(D, 2400, 900, 0.7), 0.9), e);
   },
-  tick: (k) => wood(k, 1480, 0.009, { click: 0.5, body: 0.3 }),
+  // 残り時間：拍子木の「カッ」
+  tick: (k) => lay(k, 0.16, () => [
+    [0, 1, wood(k, 1180, 0.012, { click: 0.8 })],
+    [0, 0.8, knock(k, 760, 0.012, { hard: 0.5, low: 0.4, ring: 0.2 })],
+  ]),
   timeout: (k) => lay(k, 0.6, () => [
     [0, 1, thump(k, 320, 150, { tp: 0.06, tau: 0.12, drv: 2.5 })],
     [0, 0.5, burst(k, 0.3, 'lp', 700, 0.8, 0.05, 0.002)],
   ]),
-  confirm: (k) => lay(k, 0.6, () => [
-    [0, 1, wood(k, 700, 0.02, { click: 0.5, body: 0.4 })],
-    [0, 0.6, skin(k, 105, 0.13, { slap: 0.5, stick: 0, drv: 1.5 })],
+  // 大きなボタン：低く短い「ドッ」
+  confirm: (k) => k.drive(norm(lay(k, 0.32, () => [
+    [0, 1, knock(k, 640, 0.03, { q: 1.3, hard: 0.3, low: 0.25 })],                                   // 胴の鳴り（スマホでも聞こえる高さ）
+    [0, 0.45, thump(k, 380, 130, { tp: 0.02, tau: 0.055, drv: 3.5 })],
+    [0, 0.4, norm(mul(k.filt(k.noise(0.1), 'lp', k.glide(0.1, 1900, 340, 0.6), 0.8), k.perc(0.1, 0.016, 0.0005)))],
+  ])), 1.3),
+  // 音を入れた：拍子木と太鼓「カッ ドン」
+  modeOn: (k) => lay(k, 0.75, () => [
+    [0, 0.9, wood(k, 1320, 0.04, { click: 0.8 })],
+    [0.1, 1, skin(k, 82, 0.22, { slap: 0.8, drv: 2 })],
   ]),
-  modeOn: (k) => lay(k, 1.6, () => [
-    [0, 0.45, air(k, 0.1, 2800, 9000, { q: 1.5, pk: 0.3 })],
-    [0.02, 0.28, metal(k, 5200, { n: 5, tau: 0.22 })],
-    [0.08, 0.9, pluck(k, N.D5, { tau: 0.5 })],
-    [0.17, 0.8, pluck(k, N.A5, { tau: 0.5 })],
-    [0.26, 0.9, pluck(k, N.D6, { tau: 0.7 })],
-  ]),
-  join: (k) => lay(k, 1.3, () => [
-    [0, 0.9, pon(k, N.D4)],
-    [0.02, 0.7, pluck(k, N.A4, { tau: 0.5 })],
-    [0.15, 0.85, pluck(k, N.D5, { tau: 0.7 })],
+  // 相手が来た：拍子木ふたつ
+  join: (k) => lay(k, 0.8, () => [
+    [0, 0.7, wood(k, 1320, 0.04, { click: 0.8 })],
+    [0.17, 1, wood(k, 1320, 0.05, { click: 0.9 })],
+    [0.17, 0.6, skin(k, 96, 0.16, { slap: 0.6 })],
   ]),
 
   // 勝負の流れ
-  ready: (k) => skin(k, 140, 0.09, { slap: 0.6, stick: 0.25, drv: 1.6 }),
-  flip: (k) => air(k, 0.12, 800, 3400, { q: 1.3, pk: 0.7 }),
-  reveal: (k) => lay(k, 0.4, () => [
-    [0, 1, burst(k, 0.08, 'bp', 1700, 0.7, 0.018, 0.0003)],
-    [0, 0.7, wood(k, 1040, 0.02, { click: 0.8 })],
-    [0, 0.5, thump(k, 430, 210, { tp: 0.015, tau: 0.045, drv: 2.5 })],
-  ]),
+  // 両者が決めた：踏み込む「ドッ」から、息を吸い込むような音が札の公開まで高まって、ふっと止まる
+  ready: (k) => lay(k, 0.4, () => {
+    const D = 0.368, n = k.len(D);
+    const sw = norm(k.filt(k.noise(D), 'bp', k.glide(D, 520, 2800, 1.6), 1.8));
+    for (let i = 0; i < n; i++) { const u = i / n; sw[i] *= (0.06 + 0.94 * u ** 2.2) * Math.min(1, i / (0.02 * k.sr)) * (u > 0.97 ? (1 - u) / 0.03 : 1); }
+    return [
+      [0, 1, knock(k, 660, 0.026, { q: 1.3, hard: 0.3, low: 0.25 })],
+      [0, 0.4, thump(k, 360, 120, { tp: 0.018, tau: 0.045, drv: 3.2 })],
+      [0, 0.4, norm(mul(k.filt(k.noise(0.1), 'lp', k.glide(0.1, 1600, 320, 0.6), 0.8), k.perc(0.1, 0.018, 0.0006)))],
+      [0, 0.8, sw],
+    ];
+  }),
+  flip: (k) => air(k, 0.11, 900, 3600, { q: 1.3, pk: 0.75 }),
+  // 札が叩きつけられる「パァン」
+  reveal: (k) => k.drive(norm(lay(k, 0.42, () => [
+    [0, 1, tick(k, 0.0012, 2400)],
+    [0, 1, burst(k, 0.12, 'bp', 1500, 0.7, 0.02, 0.0003)],
+    [0, 0.8, knock(k, 780, 0.022, { q: 1.4, hard: 0.5, low: 0.2 })],
+    [0, 0.55, thump(k, 400, 150, { tp: 0.015, tau: 0.05, drv: 3.4 })],
+    [0, 0.15, thump(k, 120, 52, { tp: 0.03, tau: 0.09, drv: 2.5 })],
+  ])), 1.3),
   step: (k) => lay(k, 0.2, () => [
     [0, 1, norm(mul(k.filt(k.noise(0.14), 'lp', k.glide(0.14, 1800, 400, 0.6), 0.8), k.perc(0.14, 0.035, 0.006)))],
     [0, 0.25, thump(k, 240, 120, { tp: 0.02, tau: 0.04, drv: 1.5 })],
@@ -430,12 +472,14 @@ const RECIPES = {
     [0.012, 0.9, metal(k, 2950, { n: 10, tau: 0.42 })],
     [0.012, 0.5, tick(k)],
   ])), 1.5),
-  parry: (k) => lay(k, 0.9, () => [
-    [0, 0.6, tick(k)],
-    [0, 1, metal(k, 3350, { n: 9, tau: 0.2 })],
-    [0, 0.8, norm(k.modes(0.35, [[1260, 1, 0.03, 1], [1930, 0.7, 0.028, 2], [2480, 0.5, 0.05, 0], [2890, 0.4, 0.06, 1]]))],
-    [0, 0.3, burst(k, 0.03, 'hp', 6000, 0.7, 0.006)],
-  ]),
+  // 弾き：激突の弟分。当たりの芯は同じで、鉄の鳴りを短く切り上げた「ガキッ」
+  parry: (k) => k.drive(norm(lay(k, 0.8, () => [
+    [0, 0.9, burst(k, 0.08, 'bp', 1150, 0.7, 0.02)],
+    [0, 0.5, thump(k, 360, 160, { tp: 0.013, tau: 0.04, drv: 3.2 })],
+    [0, 0.9, metal(k, 1560, { n: 8, tau: 0.07, tilt: 0.25 })],
+    [0.008, 0.6, metal(k, 3350, { n: 8, tau: 0.15 })],
+    [0.008, 0.5, tick(k)],
+  ])), 1.4),
   cut1: (k) => cut(k, 0.25),
   cut2: (k) => cut(k, 0.55),
   cut3: (k) => cut(k, 0.9),
@@ -457,28 +501,43 @@ const RECIPES = {
   }),
 
   // 閃
-  // 溜め：気が刀に集まっていく「キュイィ」。0.26秒で高まりきる（演出が暗転する瞬間に合わせてある）
+  // 溜め：低いうなりから「キュイィ」と高まりきる。0.9 秒の位置（XCHARGE_PEAK）で高まりきるように作ってあり、
+  // 途中から鳴らせば短い溜めになる（鳴らす側が長さを決める）。そこから先は高まりきったまま少し続く：
+  // 鳴らす側が暗転の瞬間に止めるので、画面の進みが少し遅れても「高まりきって、ぷつりと切れる」が崩れない
   xCharge: (k) => {
-    const D = 0.26, n = k.len(D), sr = k.sr;
-    const f = k.glide(D, 340, 4200, 1.8);
+    const P = XCHARGE_PEAK, D = P + 0.16, n = k.len(D), sr = k.sr;
+    const f = new Float32Array(n), fg = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const left = Math.max(0, P - i / sr); // 高まりきるまでの秒数
+      f[i] = 4300 * 2 ** (-4.2 * left ** 0.85);
+      fg[i] = 96 + 70 * Math.exp(-left / 0.45);
+    }
     const res = norm(k.filt(k.noise(D), 'bp', f, 6));
     const tone = k.sine(D, f);
-    const hiss = norm(k.filt(k.noise(D), 'bp', k.glide(D, 1800, 9500, 1.5), 1.7));
-    const sub = k.drive(k.sine(D, 110), 2.5);
+    const hiss = norm(k.filt(k.noise(D), 'bp', f.map((v) => Math.min(11000, v * 2.4 + 900)), 1.7));
+    const growl = k.drive(mix(k.sine(D, fg), k.sine(D, fg.map((v) => v * 3.02)), 0, 0.7), 4); // うなり（三倍音で小さなスピーカーにも届かせる）
+    const rum = norm(k.filt(k.noise(D), 'bp', 520, 1.1));
     const o = new Float32Array(n);
+    let ph = 0;
     for (let i = 0; i < n; i++) {
-      const u = i / n, t = i / sr;
-      const trem = 0.78 + 0.22 * Math.sin(TAU * (26 + 30 * u) * t);
-      o[i] = (res[i] * 0.9 + tone[i] * 0.28) * u ** 1.5 * trem + hiss[i] * 0.4 * u * u + sub[i] * 0.25 * u * (0.6 + 0.4 * Math.sin(TAU * 15 * t));
+      const t = i / sr, left = Math.max(0, P - t), u = Math.min(1, t / P);
+      const near = Math.exp(-left / 0.17);              // 終わり際に一気に立ち上がる
+      const slow = 0.1 + 0.9 * u ** 1.3;                 // 長い溜めの土台：じわじわ大きくなる
+      ph += (TAU * (11 + 44 * Math.exp(-left / 0.3))) / sr; // 震えは終わりに向かって速くなる
+      const trem = 0.72 + 0.28 * Math.sin(ph);
+      o[i] = (res[i] * 0.9 + tone[i] * 0.45) * near * trem
+        + hiss[i] * 0.4 * near * near
+        + (growl[i] * 0.55 + rum[i] * 0.5) * slow * (1 - 0.5 * near) * (0.55 + 0.45 * Math.sin(ph * 0.5));
     }
     return k.drive(norm(o), 1.5);
   },
-  xDark: (k) => {
-    const D = 0.11, n = k.len(D);
-    const o = norm(k.filt(k.noise(D), 'bp', k.glide(D, 400, 3800, 1.4), 1.6));
-    for (let i = 0; i < n; i++) o[i] *= (i / n) ** 3;
-    return o;
-  },
+  // 暗転の無音の中で、鯉口を切る小さな「チャッ」
+  xCock: (k) => lay(k, 0.12, () => [
+    [0, 0.6, tick(k, 0.0006, 3000)],
+    [0, 1, norm(k.modes(0.08, [[2100, 1, 0.008, 0.3], [3350, 0.7, 0.006, 1.1], [5200, 0.45, 0.0045, 2]]))],
+    [0.011, 0.5, norm(k.modes(0.06, [[1650, 1, 0.007, 0.8], [2700, 0.5, 0.005, 2]]))],
+    [0, 0.4, thump(k, 280, 150, { tp: 0.008, tau: 0.014, drv: 2 })],
+  ]),
   xDraw: (k) => lay(k, 1.1, () => [
     [0, 0.8, tick(k, 0.001, 6000)],
     [0, 0.9, rip(k, 0.08, 3600, 11500, { q: 1.7, tau: 0.03, rough: 0.2, pow: 1 })],
@@ -518,24 +577,27 @@ const RECIPES = {
   // 気
   charge1: (k) => charge(k, 0),
   charge2: (k) => charge(k, 1),
-  ki1: (k) => kiNote(k, N.D5),
-  ki2: (k) => kiNote(k, N.E5),
-  ki3: (k) => kiNote(k, N.G5),
-  ki4: (k) => kiNote(k, N.A5),
-  ki5: (k) => kiNote(k, N.D6, true),
+  ki1: (k) => kiUp(k, 1),
+  ki2: (k) => kiUp(k, 2),
+  ki3: (k) => kiUp(k, 3),
+  ki4: (k) => kiUp(k, 4),
+  ki5: (k) => kiUp(k, 5),
 
   // 節目
-  streak: (k) => lay(k, 0.8, () => [
-    [0, 0.8, wood(k, 1400, 0.012)],
-    [0.07, 1, wood(k, 1400, 0.012)],
-    [0.07, 0.75, pluck(k, N.G5, { tau: 0.35, bright: 1.3 })],
-    [0.07, 0.25, bell(k, N.G6, 0.3)],
+  // 連続読み勝ち：拍子木の「カカッ」に、短い一打
+  streak: (k) => lay(k, 0.4, () => [
+    [0, 0.7, wood(k, 1400, 0.011, { click: 0.8 })],
+    [0.07, 1, wood(k, 1400, 0.014, { click: 0.9 })],
+    [0.07, 0.8, knock(k, 720, 0.02, { q: 1.6, hard: 0.4, low: 0.4, ring: 0.2 })],
   ]),
+  // 鼓動「ドクン」。低い音はスマホでは出ないので、胴の鳴りを聞こえる高さにも置く
   heart: (k) => lay(k, 0.5, () => [
-    [0, 1, thump(k, 270, 150, { tp: 0.03, tau: 0.06, drv: 4 })],
-    [0, 0.6, burst(k, 0.1, 'lp', 700, 0.8, 0.03, 0.002)],
-    [0.15, 0.8, thump(k, 230, 128, { tp: 0.03, tau: 0.09, drv: 4 })],
-    [0.15, 0.4, burst(k, 0.1, 'lp', 600, 0.8, 0.035, 0.002)],
+    [0, 0.5, thump(k, 270, 150, { tp: 0.03, tau: 0.06, drv: 4 })],
+    [0, 0.4, burst(k, 0.1, 'lp', 700, 0.8, 0.03, 0.002)],
+    [0, 1, burst(k, 0.12, 'bp', 620, 1.3, 0.028, 0.002)],
+    [0.15, 0.4, thump(k, 230, 128, { tp: 0.03, tau: 0.09, drv: 4 })],
+    [0.15, 0.3, burst(k, 0.1, 'lp', 600, 0.8, 0.035, 0.002)],
+    [0.15, 0.8, burst(k, 0.14, 'bp', 560, 1.3, 0.034, 0.002)],
   ]),
   // 背水：鼓動「ドクン」に、半音でぶつかる三味線の低い二音「ベベン」
   backwater: (k) => lay(k, 1.3, () => [
@@ -612,10 +674,13 @@ const RECIPES = {
     [0.62, 0.8, pluck(k, N.Eb4, { tau: 1.0, bright: 0.8 })],
     [1.0, 0.9, pluck(k, N.D4, { tau: 1.6, bright: 0.8 })], [1.0, 0.7, pluck(k, N.D3, { tau: 1.8, bright: 0.7 })],
   ]), 'lp', 3200),
+  // 称号：拍子木が詰まっていって、太鼓と三味線の一撥
   unlock: (k) => lay(k, 1.7, () => [
-    [0, 0.6, pon(k, N.D4)],
-    ...[N.D5, N.E5, N.G5, N.A5, N.B5, N.D6, N.E6, N.G6, N.A6, N.D7].map((f, i) => [0.045 * i, 0.5 + 0.045 * i, pluck(k, f, { tau: 0.5 })]),
-    [0.45, 0.35, bell(k, N.D6, 0.9)],
+    ...[0, 0.13, 0.23, 0.31, 0.37].map((t, i) => [t, 0.5 + 0.1 * i, wood(k, 1320, 0.03, { click: 0.8 })]),
+    [0.45, 1, skin(k, 66, 0.6)],
+    [0.45, 0.6, wood(k, 1320, 0.05, { click: 0.9 })],
+    [0.45, 0.7, shami(k, N.D4, 0.7)], [0.46, 0.6, shami(k, N.A4, 0.7)], [0.47, 0.7, shami(k, N.D5, 0.8)],
+    [0.62, 0.9, skin(k, 60, 0.8)],
   ]),
 
   // 場の空気：10秒で一周する風。強弱は一周の中で不規則に聞こえるよう3つの波を重ね、
@@ -639,68 +704,91 @@ const RECIPES = {
     };
     return [one(0), one(0.22)]; // 右は少し遅らせて、風が流れていくように
   },
+  // 張り詰めた空気：すきま風のように細く鳴る「ヒュゥ…」。気が貯まるほど強く鳴らす（鳴らす側で決める）。
+  // 高さの違う二本が、別々にゆっくり揺れる。8秒で一周
+  tense: (k) => {
+    const T = 8, X = 0.8, n = k.len(T + X), sr = k.sr;
+    const p = [k.r(0, TAU), k.r(0, TAU), k.r(0, TAU), k.r(0, TAU), k.r(0, TAU)];
+    const f1 = new Float32Array(n), f2 = new Float32Array(n), a1 = new Float32Array(n), a2 = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const u = (TAU * i) / (T * sr);
+      f1[i] = 1480 * 2 ** (0.13 * Math.sin(2 * u + p[0]) + 0.05 * Math.sin(7 * u + p[1]));
+      f2[i] = 2230 * 2 ** (0.1 * Math.sin(3 * u + p[2]) + 0.06 * Math.sin(5 * u + p[3]));
+      a1[i] = 0.55 + 0.45 * Math.sin(u + p[4]) * Math.sin(3 * u + p[1]);
+      a2[i] = 0.4 + 0.4 * Math.sin(2 * u + p[3]) * Math.sin(5 * u + p[0]);
+    }
+    const x = mul(norm(k.filt(k.filt(k.noise(T + X), 'bp', f1, 9), 'bp', f1, 5)), a1);
+    mix(x, mul(norm(k.filt(k.filt(k.noise(T + X), 'bp', f2, 11), 'bp', f2, 6)), a2), 0, 0.55);
+    mix(x, norm(k.filt(k.noise(T + X), 'lp', 420, 0.8)), 0, 0.2); // 底で鳴る低い風
+    const nT = k.len(T), nX = n - nT, o = x.slice(0, nT);
+    for (let i = 0; i < nX; i++) { const w = (i / nX) * (Math.PI / 2); o[i] = x[i] * Math.sin(w) + x[nT + i] * Math.cos(w); }
+    return o;
+  },
 };
 
 // 鳴らすときの設定。g: 音量（dB）／send: 残響へ送る量／jit: 鳴らすたびの音程のばらつき
 // 音量は「スマホのスピーカーで聞こえる帯域」で測ってそろえてある（tools/sound-lab.mjs の pmix の列）。
 // 小さい順に：操作音 → 札・足さばき → 斬撃 → 閃・一本
 export const CUES = {
-  tap: { g: -14, send: 0.08, jit: 0.05 },
-  select: { g: -12, send: 0.08, jit: 0.04 },
-  lock: { g: -8, send: 0.15 },
-  oppLock: { g: -12, send: 0.2 },
-  drop: { g: -19, send: 0.25, jit: 0.08 },
-  tick: { g: -9, send: 0.1 },
-  timeout: { g: -13, send: 0.15 },
-  confirm: { g: -12, send: 0.15 },
-  modeOn: { g: -9, send: 0.35 },
-  join: { g: -11, send: 0.3 },
-  ready: { g: -10, send: 0.2 },
-  flip: { g: -16, send: 0.1 },
-  reveal: { g: -7, send: 0.22 },
-  step: { g: -16, send: 0.1, jit: 0.08 },
-  dash: { g: -14, send: 0.12, jit: 0.06 },
-  swing: { g: -14, send: 0.12, jit: 0.06 },
+  // 操作・札・気：乾いた音。残響にはほとんど送らない
+  tap: { g: -10, send: 0, jit: 0.04 },
+  select: { g: -10.5, send: 0, jit: 0.03 },
+  lock: { g: -9.5, send: 0.04 },
+  oppLock: { g: -13, send: 0.06 },
+  drop: { g: -17, send: 0.05, jit: 0.08 },
+  tick: { g: -8, send: 0.04 },
+  timeout: { g: -13, send: 0.08 },
+  confirm: { g: -11, send: 0.03 },
+  modeOn: { g: -8, send: 0.2 },
+  join: { g: -10, send: 0.15 },
+  ready: { g: -10, send: 0.05 },
+  flip: { g: -19, send: 0.03 },
+  reveal: { g: -8.5, send: 0.12 },
+  step: { g: -16, send: 0.04, jit: 0.08 },
+  dash: { g: -14, send: 0.06, jit: 0.06 },
+  swing: { g: -14, send: 0.06, jit: 0.06 },
   wind: { g: -14, send: 0.2 },
+  // 当たり：大きいほど残響が付く
   clash: { g: -7, send: 0.35, jit: 0.02 },
-  parry: { g: -5, send: 0.35, jit: 0.03 },
-  cut1: { g: -11, send: 0.18, jit: 0.05 },
-  cut2: { g: -9, send: 0.2, jit: 0.04 },
-  cut3: { g: -7, send: 0.25, jit: 0.03 },
+  parry: { g: -6, send: 0.25, jit: 0.03 },
+  cut1: { g: -11, send: 0.1, jit: 0.05 },
+  cut2: { g: -9, send: 0.14, jit: 0.04 },
+  cut3: { g: -7, send: 0.22, jit: 0.03 },
   crit: { g: -5, send: 0.3, jit: 0.02 },
   mikiri: { g: -6, send: 0.35 },
-  xCharge: { g: -12, send: 0.2 },
-  xDark: { g: -13, send: 0 },
+  xCharge: { g: -10, send: 0.1 },
+  xCock: { g: -10, send: 0 },
   xDraw: { g: -6, send: 0.45 },
   xhit1: { g: -5, send: 0.3 },
   xhit2: { g: -3.5, send: 0.35 },
   xhit3: { g: -2, send: 0.45 },
   issen: { g: -5, send: 0.5 },
   guardCrack: { g: -5, send: 0.3 },
-  sheath: { g: -12, send: 0.25 },
+  sheath: { g: -12, send: 0.2 },
   xClash: { g: -3, send: 0.45 },
-  charge1: { g: -10, send: 0.15 },
-  charge2: { g: -8, send: 0.2 },
-  ki1: { g: -11, send: 0.35 },
-  ki2: { g: -11, send: 0.35 },
-  ki3: { g: -11, send: 0.35 },
-  ki4: { g: -11, send: 0.35 },
-  ki5: { g: -10, send: 0.4 },
-  streak: { g: -11, send: 0.3 },
-  heart: { g: -21, send: 0.05 },
-  backwater: { g: -7, send: 0.25 },
+  charge1: { g: -10, send: 0.1 },
+  charge2: { g: -8, send: 0.14 },
+  ki1: { g: -10.5, send: 0.04 },
+  ki2: { g: -10, send: 0.04 },
+  ki3: { g: -9.5, send: 0.04 },
+  ki4: { g: -8, send: 0.04 },
+  ki5: { g: -7, send: 0.2 },
+  streak: { g: -8, send: 0.08 },
+  heart: { g: -15, send: 0 },
+  backwater: { g: -7, send: 0.2 },
   ko: { g: -8, send: 0.3 },
   ippon: { g: -4, send: 0.4 },
   ipponWin: { g: -4, send: 0.4 },
   ipponLose: { g: -4, send: 0.4 },
-  banner: { g: -8, send: 0.35 },
-  clack: { g: -12, send: 0.4 },
-  hajime: { g: -7, send: 0.45 },
+  banner: { g: -8, send: 0.25 },
+  clack: { g: -12, send: 0.22 },
+  hajime: { g: -7, send: 0.35 },
   death: { g: -6, send: 0.4 },
-  win: { g: -5, send: 0.35 },
-  lose: { g: -8, send: 0.4 },
-  unlock: { g: -8, send: 0.4 },
-  amb: { g: -30, send: 0, loop: true, half: true }, // half: 高い音がないので、半分の細かさで作る（軽くなる）
+  win: { g: -5, send: 0.3 },
+  lose: { g: -8, send: 0.35 },
+  unlock: { g: -8, send: 0.3 },
+  amb: { g: -27, send: 0, loop: true, half: true }, // half: 高い音がないので、半分の細かさで作る（軽くなる）
+  tense: { g: -20, send: 0, loop: true, half: true },
 };
 export const NAMES = Object.keys(RECIPES);
 

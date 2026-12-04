@@ -3,6 +3,7 @@
 // 音は演出と同じ瞬間に鳴らす（sound.play）。待ち時間は音のために変えない。
 import { S, P, F, X, N } from './rules.js';
 import { sound } from './sound.js';
+import { XCHARGE_PEAK } from './synth.js';
 
 const INK = '#17140f';
 const INK2 = '#2f2820';
@@ -41,6 +42,10 @@ export const POSES = {
   bow: { crouch: 0.05, lean: 0.25, arm: 1.2, sword: 1.2, step: 0.25, sheath: 0, back: 0 },
 };
 const STANCE = { [S]: 'ready', [P]: 'guard', [F]: 'charge', [X]: 'draw', [N]: 'idle' };
+// 閃の間（ミリ秒）。使う気が多いほど長く溜める：溜め（charge）→ 暗転の無音（dark）→ 抜き打ちから斬れるまで（hold）
+const X_TIME = { charge: [320, 400, 500, 610, 760], dark: [170, 195, 225, 260, 320], hold: [400, 440, 500, 570, 700] };
+const xTime = (spent) => { const i = clamp(Math.round(spent), 1, 5) - 1; return { charge: X_TIME.charge[i], dark: X_TIME.dark[i], hold: X_TIME.hold[i] }; };
+const X_LEN = XCHARGE_PEAK; // 溜めの音（xCharge）が高まりきる位置（秒）。そこが暗転の瞬間に来るよう、途中から鳴らす
 
 // ---------------------------------------------------------------------------
 // 剣客の描画（足元が原点。+x が相手の方向。dir で左右反転）
@@ -498,6 +503,10 @@ export class Stage {
     const from = obj[key];
     return new Promise((res) => this.tweens.push({ obj, key, from, to, t0: this.time, ms: Math.max(1, ms), ease, res }));
   }
+  // 進行中の tween を、その場で終わらせる（値はいまのまま）
+  untween(obj, key) {
+    this.tweens = this.tweens.filter((tw) => { if (tw.obj !== obj || tw.key !== key) return true; tw.res(); return false; });
+  }
   pose(f, name, ms = 160, ease = E.out) {
     const tgt = POSES[name];
     return Promise.all(Object.keys(tgt).map((k) => this.tween(f.pose, k, tgt[k], ms, ease)));
@@ -692,7 +701,7 @@ export class Stage {
       }
       const breath = Math.sin(this.time * 0.003 + f.bob) * 0.012;
       const pose = { ...f.pose, crouch: f.pose.crouch + breath };
-      const tremble = f.back ? 0.8 : f.ki >= 5 ? 1.2 : 0;
+      const tremble = Math.max(f.back ? 0.8 : f.ki >= 5 ? 1.2 : 0, (f.tense || 0) * 2.2); // tense: 閃を溜めている間の力み
       drawFighter(c, x, g, H * (f.look.height || 1), f.dir, pose, f.look, {
         time: this.time + f.bob * 200, wind: 0.5 + this.death * 0.6 + Math.abs(f.vel || 0), alpha: f.alpha,
         split: f.split, tremble: this.lite ? 0 : tremble, glint: f.glint, shine: f.shine,
@@ -1119,17 +1128,23 @@ export class Stage {
       await Promise.all([this.pose(tgt, 'hit', 110), this.moveTo(tgt, tgt.side === 0 ? -0.06 : 0.06, 260)]);
     } else if (K === 'interrupt') {
       const str = A[0] === S ? L : R, xer = fs[1 - str.side];
-      xer.glint = 1; xer.shine = false;
+      const T = xTime(ev.spent[xer.side] || 1);
+      xer.shine = false;
+      // 閃の溜めが始まる（場が暗くなりかける）。高まりきる前に、斬って砕く
+      this.tween(xer, 'glint', 1, 200);
+      this.tween(this, 'dark', 0.24, 240, E.in);
+      xer.tense = 0.6;
       this.orbs(xer, 10, true);
       this.text('来る…!', this.chest(xer).x, this.chest(xer).y - H * 0.7, { size: 22, color: INK, font: 'brush', rot: 0, jit: 0, dur: 600 });
-      // 閃の溜めが高まりきる前に、斬って砕く
-      const rise = sound.play('xCharge', { pan: this.pan(this.fighterX(xer)), rate: 0.8 });
+      const rise = sound.play('xCharge', { pan: this.pan(this.fighterX(xer)), gain: 0.85, offset: X_LEN - T.charge / 1000 });
       await this.wait(240);
       const front = this.homeX(xer.side) - xer.dir * H * 0.32;
       sound.play('dash', { pan: this.pan(this.fighterX(str)) });
       await Promise.all([this.moveTo(str, offAt(str, front), 95, E.in), this.pose(str, 'strike', 95)]);
       const c = this.chest(xer);
       if (rise) rise.stop(0.02);
+      this.untween(this, 'dark'); this.dark = 0;
+      this.untween(xer, 'glint'); xer.tense = 0;
       sound.play('mikiri', { pan: this.pan(c.x) });
       this.slowmo(0.3, 520);
       this.slash(c.x - xer.dir * H * 0.45, c.y + H * 0.25, c.x + xer.dir * H * 0.4, c.y - H * 0.4, { w: H * 0.2, color: INK, core: '#fff6ea' });
@@ -1145,16 +1160,32 @@ export class Stage {
       const xer = A[0] === X ? L : R, tgt = fs[1 - xer.side];
       const spent = ev.spent[xer.side];
       const dmg = ev.dmg[tgt.side];
-      xer.glint = 1;
-      this.orbs(xer, 8 + spent * 3, true);
-      sound.play('xCharge', { pan: this.pan(this.fighterX(xer)), gain: 0.8 + spent * 0.08, rate: 1.06 - spent * 0.03 });
-      await this.wait(230);
-      if (spent > 0) on('lose', xer.side);
-      // 暗転 → 一閃。音もいったん全部消して、吸い込まれるような一瞬を作る
-      this.dark = 0.8;
+      const T = xTime(spent);
+      // 待ちを重ねると1コマずつ遅れが積もって、音が高まりきる瞬間と暗転がずれる。溜めの始めから数えた時刻まで待つ
+      const t0 = this.time;
+      const at = (ms) => this.wait(Math.max(0, t0 + ms - this.time));
+      // 溜め：気が刀に吸い込まれ、場がじわじわ暗くなる。気が多いほど長い
+      this.tween(xer, 'glint', 1, T.charge, E.in);
+      this.tween(this, 'dark', 0.3 + spent * 0.04, T.charge, E.in);
+      this.tween(xer, 'tense', 1, T.charge, E.in);
+      sound.play('xCharge', { pan: this.pan(this.fighterX(xer)), gain: 0.8 + spent * 0.08, offset: X_LEN - T.charge / 1000 });
+      const hilt = { x: this.fighterX(xer) + xer.dir * H * 0.08, y: this.ground - H * 0.46 };
+      const waves = Math.max(2, Math.round(T.charge / 150));
+      for (let i = 0; i < waves; i++) {
+        this.orbs(xer, 5 + spent * 2, true);
+        if (i % 2 === 0) this.ring(hilt.x, hilt.y, { color: SHU, r0: H * (0.55 + 0.1 * spent), r1: H * 0.06, w: 3, dur: Math.min(420, T.charge / waves * 2) });
+        await at(((i + 1) * T.charge) / waves);
+        if (i === 0 && spent > 0) on('lose', xer.side);
+      }
+      // 暗転：音もすべて消える。息を止めたような無音の中で、鯉口を切る小さな音だけがする
+      this.untween(this, 'dark'); this.untween(xer, 'tense');
+      this.dark = 0.86;
+      xer.tense = 0;
       sound.hush();
-      sound.play('xDark');
-      await this.wait(110);
+      await at(T.charge + T.dark * 0.55);
+      this.ring(hilt.x, hilt.y, { color: '#fff', r0: 1, r1: H * 0.13, w: 2, dur: 170 });
+      sound.play('xCock', { pan: this.pan(hilt.x) });
+      await at(T.charge + T.dark);
       const c = this.chest(tgt);
       const beyond = this.homeX(tgt.side) - tgt.dir * H * 0.55;
       const startX = this.fighterX(xer);
@@ -1168,8 +1199,8 @@ export class Stage {
       this.slash(startX, this.ground - H * 0.55, beyond, this.ground - H * 0.62, { w: H * 0.12, color: INK, dur: 420 });
       this.invert(spent >= 5 ? 160 : 90);
       this.shake(4, 120);
-      this.text('……', mid, this.frame.y + this.frame.h * 0.25, { size: 30, color: INK, font: 'brush', rot: 0, jit: 0, dur: 520, from: 1, stroke: null });
-      await this.wait(spent >= 5 ? 520 : 380);
+      this.text('……', mid, this.frame.y + this.frame.h * 0.25, { size: 30, color: INK, font: 'brush', rot: 0, jit: 0, dur: T.hold + 140, from: 1, stroke: null });
+      await this.wait(T.hold);
       // 遅れて斬れる
       if (K === 'guardbreak') { this.shards(c.x, c.y - H * 0.1, 14, '#e8e2d2'); sound.play('guardCrack', { pan: this.pan(c.x) }); }
       sound.play(dmg >= 6 ? 'xhit3' : dmg >= 4 ? 'xhit2' : 'xhit1', { pan: this.pan(c.x) * 0.5 });
@@ -1192,17 +1223,26 @@ export class Stage {
       if (!ev.roundEnd) sound.play('sheath', { pan: this.pan(this.homeX(xer.side)) }); // 納刀の「チン」
       await this.pose(xer, 'idle', 1);
     } else if (K === 'xclash' || K === 'xeven') {
-      L.glint = 1; R.glint = 1;
+      // 両者が溜める。音は激突の瞬間に高まりきるように鳴らす
+      const TC = Math.round(xTime(Math.max(ev.spent[0], ev.spent[1])).charge * 0.8), DASH = 110;
+      for (const f of fs) { this.tween(f, 'glint', 1, TC, E.in); this.tween(f, 'tense', 1, TC, E.in); }
+      this.tween(this, 'dark', 0.34, TC, E.in);
+      const rise = sound.play('xCharge', { gain: 1.1, offset: X_LEN - (TC + DASH) / 1000 });
+      const t0 = this.time;
       this.orbs(L, 8, true); this.orbs(R, 8, true);
-      sound.play('xCharge', { gain: 1.1 });
-      await this.wait(220);
+      await this.wait(TC / 2);
       on('lose', 0); on('lose', 1);
+      this.orbs(L, 8, true); this.orbs(R, 8, true);
+      await this.wait(Math.max(0, t0 + TC - this.time));
+      for (const f of fs) { this.untween(f, 'tense'); f.tense = 0; }
       sound.play('dash');
       await Promise.all([
-        this.moveTo(L, offAt(L, mid - H * 0.18), 110, E.in), this.moveTo(R, offAt(R, mid + H * 0.18), 110, E.in),
-        this.pose(L, 'strike', 110), this.pose(R, 'strike', 110),
+        this.moveTo(L, offAt(L, mid - H * 0.18), DASH, E.in), this.moveTo(R, offAt(R, mid + H * 0.18), DASH, E.in),
+        this.pose(L, 'strike', DASH), this.pose(R, 'strike', DASH),
       ]);
       const y = this.ground - H * 0.65;
+      if (rise) rise.stop(0.03);
+      this.untween(this, 'dark'); this.dark = 0;
       this.flash('#fff', 0.85);
       this.ring(mid, y, { color: SHU, r1: H * 1.3, w: 12 });
       this.ring(mid, y, { color: INK, r1: H * 0.9, w: 6, dur: 520 });
@@ -1294,7 +1334,7 @@ export class Stage {
 
   resetFighters() {
     for (const f of this.fighters) {
-      f.split = 0; f.alpha = 1; f.off = 0; f.glint = 0; f.shine = false; f.charging = false; f.hurt = false; f.vel = 0;
+      f.split = 0; f.alpha = 1; f.off = 0; f.glint = 0; f.shine = false; f.charging = false; f.hurt = false; f.vel = 0; f.tense = 0;
       f.pose = { ...POSES.idle };
     }
   }

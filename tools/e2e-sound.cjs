@@ -4,6 +4,8 @@
 //  3. モードは保存される。開き直したあとも、最初に触るまで音の出口を開かない
 //  4. 音を作っている間に画面が止まらない（遅い端末を想定）
 //  5. 音を鳴らせない環境では、消音モードに戻って知らせる
+//  6. ブラウザから離れて戻ったあと、音の出口が止まったままでも、次に触った瞬間に作り直して鳴る。
+//     iPhone など（WebKit）では、止まっているように見えなくても、戻ったあと最初に触った瞬間に必ず作り直す
 // 鳴った音は録音して、WAV と時間軸の画像（どの瞬間にどの音が鳴ったか）を出力フォルダに書き出す。
 const { chromium, devices } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
@@ -20,6 +22,7 @@ let fails = 0;
 const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${label}${extra ? '  ' + extra : ''}`); if (!ok) fails++; };
 
 (async () => {
+  const TOTAL = (await import(require('url').pathToFileURL(path.join(__dirname, '..', 'js', 'synth.js')).href)).NAMES.length; // 効果音の種類の数
   const srv = spawn('node', [path.join(__dirname, 'devserver.cjs'), String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((ok) => srv.stdout.once('data', ok));
   const browser = await chromium.launch();
@@ -53,6 +56,8 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
     return b ? { round: b.st.round, turn: b.st.turn, hp: b.st.p.map((p) => p.hp), ki: b.st.p.map((p) => p.ki), wins: b.st.p.map((p) => p.wins), idx: b.idx, over: b.st.over, waiting: !!b.lockRes } : null;
   });
   const resultShown = () => page.evaluate(() => !document.querySelector('#m-result').hidden);
+  // 張り詰めた風の強さ（望む値と、鳴っているか）
+  const tense = () => page.evaluate(() => { const b = window.__issen.sound.beds.tense; return { want: Math.round(b.want * 100) / 100, on: !!b.src }; });
   const waitInput = async () => {
     for (let i = 0; i < 300; i++) {
       const s = await state();
@@ -141,7 +146,7 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
       await page.waitForSelector('#m-name:not([hidden])');
       await page.click('#m-name [data-mode="on"]');
       await page.click('#b-name-ok');
-      for (let i = 0; i < 200 && (await snd()).bufs < 56; i++) await sleep(50);
+      for (let i = 0; i < 200 && (await snd()).bufs < TOTAL; i++) await sleep(50);
       await page.click('#b-dojo');
       await sleep(500);
       await page.click('#m-howto [data-close]');
@@ -197,9 +202,9 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
     await shot('s4-title-sound');
     let s2 = await snd();
     check(s2.on && s2.ctx === 'running' && s2.made === 1 && s2.ono === false, '切り替えた瞬間に音の出口が開く', JSON.stringify(s2));
-    for (let i = 0; i < 200 && (await snd()).bufs < 56; i++) await sleep(50);
+    for (let i = 0; i < 200 && (await snd()).bufs < TOTAL; i++) await sleep(50);
     s2 = await snd();
-    check(s2.bufs === 56, `効果音 56 種の用意ができる（${Date.now() - t0}ms）`);
+    check(s2.bufs === TOTAL, `効果音 ${TOTAL} 種の用意ができる（${Date.now() - t0}ms）`);
     await page.click('#b-settings');
     await sleep(300);
     await shot('s5-settings-sound');
@@ -214,12 +219,19 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
     await texts();
     await startFight(() => { const b = window.__issen.battle; b.st.p[0].ki = 4; b.st.p[1].ki = 1; });
     console.log(' 勝負A');
+    await waitInput();
+    const w4 = await tense();
     await turn(S, S, '相打ち');
     await turn(P, S, '弾き → 気5');
+    await waitInput();
+    const w5 = await tense();
     await turn(S, F, '会心 → 相手が背水');
     await turn(S, X, '見切り');
     await turn(P, P, 'にらみ合い');
     await turn(X, P, '崩し（気5の一閃）→ 一本');
+    await waitInput();
+    const w0 = await tense();
+    check(w4.want === 0.62 && w4.on && w5.want === 1 && w0.want === 0, '気が貯まるほど張り詰めた風が強まり、閃で使い切ると止む', `気4 ${w4.want} → 気5 ${w5.want} → 閃のあと ${w0.want}`);
     await turn(F, F, '互いに溜め');
     await turn(X, X, '閃の押し合い（負け）');
     await turn(F, P, '受けの隙に溜め +2');
@@ -267,12 +279,25 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
     const count = {};
     for (const t of trace) count[t.name] = (count[t.name] || 0) + 1;
     const want = ['confirm', 'banner', 'clack', 'hajime', 'select', 'lock', 'oppLock', 'ready', 'flip', 'reveal', 'step', 'dash', 'swing', 'wind', 'clash', 'parry', 'cut1', 'cut2', 'cut3', 'crit', 'mikiri',
-      'xCharge', 'xDark', 'xDraw', 'xhit1', 'xhit2', 'xhit3', 'issen', 'guardCrack', 'sheath', 'xClash', 'charge1', 'charge2', 'ki1', 'ki2', 'ki3', 'ki4', 'ki5', 'streak', 'heart', 'backwater',
+      'xCharge', 'xCock', 'xDraw', 'xhit1', 'xhit2', 'xhit3', 'issen', 'guardCrack', 'sheath', 'xClash', 'charge1', 'charge2', 'ki1', 'ki2', 'ki3', 'ki4', 'ki5', 'streak', 'heart', 'backwater',
       'ko', 'ippon', 'ipponWin', 'ipponLose', 'tick', 'timeout', 'death', 'win', 'lose', 'unlock'];
     const missing = want.filter((n) => !count[n]);
     check(missing.length === 0, '筋書きの演出で、決めた音がすべて鳴る', missing.length ? '鳴らなかった: ' + missing.join(' ') : `${trace.length} 回`);
     const dropped = trace.filter((t) => !t.can).map((t) => t.name);
     check(dropped.length === 0, '鳴らせずに捨てた音がない', dropped.join(' '));
+    // 閃のタメ：溜めの音は暗転の瞬間に高まりきる。無音の中で鯉口を切り、抜き打ち、間をおいて斬れる。気が多いほど長い
+    const xs = [];
+    a.trace.forEach((t, i) => {
+      if (t.name !== 'xCharge') return;
+      const next = (n) => a.trace.slice(i + 1, i + 12).find((v) => v.name === n || (n === 'xhit' && /^xhit/.test(v.name)));
+      const cock = next('xCock'), draw = next('xDraw'), hit = next('xhit');
+      if (!cock || !draw || !hit || cock.at > draw.at) return; // 見切られた・押し合いの溜めは別の流れ
+      xs.push({ charge: cock.at - t.at, left: Math.round((0.9 - t.offset) * 1000), dark: draw.at - t.at - Math.round((0.9 - t.offset) * 1000), hold: hit.at - draw.at, hit: hit.name });
+    });
+    // 無音の長さは 170〜320ms（気による）、斬れるまでの間は 400〜700ms。コマの刻みの分だけ長めに出る
+    const xOk = xs.length >= 3 && xs.every((x) => x.dark >= 160 && x.dark <= 400 && x.hold >= 380 && x.hold <= 800 && x.charge > x.left)
+      && Math.max(...xs.map((x) => x.left)) === 760 && Math.min(...xs.map((x) => x.left)) <= 400;
+    check(xOk, '閃のタメ：溜め → 無音 → 抜き打ち → 遅れて斬れる。気が多いほど長い', xs.map((x) => `${x.hit} 溜め${x.left} 無音${x.dark} 間${x.hold}`).join(' / '));
     check(a.peak <= 1 && b.peak <= 1 && a.peak > 0.2, '音割れしない・無音でもない', `最大値 A ${a.peak.toFixed(3)} / B ${b.peak.toFixed(3)}`);
     console.log('  鳴った回数: ' + Object.entries(count).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k}×${v}`).join(' '));
 
@@ -319,9 +344,9 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
       const t1 = Date.now();
       await p2.click('#m-name [data-mode="on"]');
       let n = 0;
-      for (let i = 0; i < 600 && (n = await p2.evaluate(() => window.__issen.sound.buf.size)) < 56; i++) await sleep(50);
+      for (let i = 0; i < 600 && (n = await p2.evaluate(() => window.__issen.sound.buf.size)) < TOTAL; i++) await sleep(50);
       const gap = await p2.evaluate(() => Math.round(window.__gap));
-      check(n === 56 && errs.length === 0, `${mode}：56 種がそろうまで ${Date.now() - t1}ms、画面が止まった最長 ${gap}ms`, errs.join(' | '));
+      check(n === TOTAL && errs.length === 0, `${mode}：${TOTAL} 種がそろうまで ${Date.now() - t1}ms、画面が止まった最長 ${gap}ms`, errs.join(' | '));
       await c2.close();
     }
 
@@ -359,6 +384,159 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
       check(before.on === true && after.on === false && after.ono === true && after.saved === false && after.pressed === 'true' && after.shown && after.toast.includes('鳴らせない') && errs.length === 0,
         `${label}：消音モードに戻り、擬音の文字が出るようになる`, JSON.stringify(after) + (errs.length ? ' ' + errs.join(' | ') : ''));
       await c3.close();
+    }
+
+    // ---- 6. ブラウザから離れて戻ったとき ---------------------------------------
+    // 端末によっては、戻っても音の出口が止まったままになる。見張って、次に触った瞬間に作り直すこと。
+    // iPhone など（中身が WebKit のブラウザ）では、動いているように見えて音だけ出ないこともあり、外からは見分けられない。
+    // そこでは、戻ったあと最初に触った瞬間に必ず作り直すこと
+    console.log('6. ブラウザから離れて戻ったとき');
+    for (const [dev, fragile] of [['iPhone 13', true], ['Pixel 5', false]]) {
+      console.log(`  ── ${dev}（${fragile ? '戻ったら必ず作り直す' : '止まっていたら作り直す'}）`);
+      const c6 = await browser.newContext({ ...devices[dev], deviceScaleFactor: 1 });
+      await c6.addInitScript(() => {
+        const A = window.AudioContext;
+        window.__ac = 0; window.__dead = null; window.__hidden = false;
+        // 出口を「止まったまま」にする。how: 'stuck'（再開を頼んでも動かない）／'frozen'（動いていると言うが、時刻が進まない）
+        window.__kill = (c, how) => {
+          if (how === 'frozen') {
+            const t = c.currentTime;
+            Object.defineProperty(c, 'currentTime', { get: () => t, configurable: true });
+            Object.defineProperty(c, 'state', { get: () => 'running', configurable: true });
+          } else Object.defineProperty(c, 'state', { get: () => 'suspended', configurable: true });
+          c.resume = () => new Promise(() => {});
+          c.suspend = () => Promise.resolve();
+        };
+        // __rate を入れると、次に作る出口の細かさが変わる（イヤホンをつないだときなどに起きる）
+        window.AudioContext = class extends A {
+          constructor(o) { super(window.__rate ? { ...o, sampleRate: window.__rate } : o); window.__ac++; if (window.__dead) window.__kill(this, window.__dead); }
+        };
+        Object.defineProperty(document, 'hidden', { get: () => window.__hidden, configurable: true });
+        Object.defineProperty(document, 'visibilityState', { get: () => (window.__hidden ? 'hidden' : 'visible'), configurable: true });
+        window.__away = (h) => { window.__hidden = h; document.dispatchEvent(new Event('visibilitychange')); };
+      });
+      const p6 = await c6.newPage();
+      const errs = [];
+      p6.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text()); });
+      p6.on('pageerror', (e) => errs.push(e.message));
+      const peek = () => p6.evaluate(() => {
+        const s = window.__issen.sound, t = document.querySelector('#toast');
+        return { on: s.on, state: s.ctx ? s.ctx.state : null, made: window.__ac, health: s.health, down: s.down, bufs: s.buf.size, wind: !!s.beds.amb.src, ono: window.__issen.stage.ono,
+          saved: window.__issen.store.d.sound, toast: t.classList.contains('on') ? t.textContent : '' };
+      });
+      // 設定を開いて閉じる（＝2回触る）。鳴らそうとした音が鳴らせたかを返す
+      const tap = async () => {
+        await p6.evaluate(() => { window.__issen.sound.trace = []; });
+        await p6.click('#b-settings');
+        await sleep(60);
+        const first = await peek();
+        await p6.click('#m-settings [data-close]');
+        const tr = await p6.evaluate(() => { const t = window.__issen.sound.trace; window.__issen.sound.trace = null; return t; });
+        return { first, played: tr.length > 0 && tr.every((t) => t.can) };
+      };
+      // 離れて、戻る。how を渡すと、離れている間に出口が止まったままになる。wait は戻ってから触るまでの時間
+      const leave = async (how, wait = 750) => {
+        await p6.evaluate(() => window.__away(true));
+        await sleep(250);
+        const hidden = await peek();
+        if (how) await p6.evaluate((h) => window.__kill(window.__issen.sound.ctx, h), how);
+        await p6.evaluate(() => window.__away(false));
+        await sleep(wait);
+        return hidden;
+      };
+      // 触ったあと、新しい出口が息をしていると確かめられるまで待ってから見る
+      const settle = async () => { await sleep(900); return peek(); };
+      const good = (a) => a.state === 'running' && a.health === 'ok' && a.bufs === TOTAL && a.wind && !a.ono && !a.down;
+      await p6.goto(url);
+      await p6.waitForSelector('#m-name:not([hidden])');
+      await p6.click('#m-name [data-mode="on"]');
+      await p6.click('#b-name-ok');
+      for (let i = 0; i < 200 && (await peek()).bufs < TOTAL; i++) await sleep(50);
+      await sleep(900);
+      const start = await peek();
+      let n = 1; // これまでに作った出口の数
+      check(start.state === 'running' && start.health === 'ok' && start.made === n && start.wind, '始めは鳴っている', JSON.stringify(start));
+
+      // ふつうに離れて戻る
+      const h1 = await leave(null);
+      const r1 = await peek(), t1 = await tap(), a1 = await settle();
+      if (fragile) {
+        n++;
+        check(h1.state === 'suspended' && r1.made === n - 1 && t1.first.made === n && t1.played && good(a1),
+          'ふつうに戻ったとき（動いているように見える）：それでも最初に触った瞬間に出口を作り直して鳴る（作ってある音と風はそのまま）',
+          `離れている間 ${h1.state} → 戻る ${r1.state} ${r1.health} → 触る → 出口 ${t1.first.made} 個目 ${a1.state} ${a1.health}`);
+        // 作り直すのは戻ったあとの最初の一回だけ
+        const t1b = await tap();
+        check(t1b.first.made === n && t1b.played, '作り直すのは戻ったあとの最初の一回だけ', `出口 ${t1b.first.made} 個`);
+      } else {
+        check(h1.state === 'suspended' && r1.state === 'running' && r1.health === 'ok' && t1.first.made === n && t1.played && good(a1),
+          'ふつうに戻ったとき：離れている間は止まり、戻ると同じ出口で鳴る', `離れている間 ${h1.state} → ${r1.state} 出口 ${t1.first.made} 個`);
+      }
+
+      // 止まったまま（再開を頼んでも動かない）：次に触った瞬間に作り直す
+      await leave('stuck');
+      const r2 = await peek(), t2 = await tap(), a2 = await settle();
+      n++;
+      check(r2.health === 'bad' && r2.made === n - 1 && t2.first.made === n && t2.played && good(a2),
+        '止まったままのとき：最初に触った瞬間に出口を作り直して鳴る', `見張り ${r2.health} → 触る → 出口 ${t2.first.made} 個目 ${a2.state} ${a2.health}`);
+
+      // 「動いている」と言うのに時刻が進まない：同じく作り直す
+      await leave('frozen');
+      const r3 = await peek(), t3 = await tap(), a3 = await settle();
+      n++;
+      check(r3.health === 'bad' && r3.state === 'running' && t3.first.made === n && t3.played && good(a3),
+        '動いていると言うのに止まっているとき：最初に触った瞬間に作り直して鳴る', `見張り ${r3.health}（${r3.state}）→ 出口 ${t3.first.made} 個目 ${a3.health}`);
+
+      // 戻ってすぐ（見張りの結論が出る前）に触っても、その場で確かめて作り直す
+      await leave('frozen', 220);
+      const r4 = await peek(), t4 = await tap(), a4 = await settle();
+      n++;
+      check(r4.health === 'ok' && t4.first.made === n && t4.played && good(a4),
+        '戻ってすぐ触ったとき：見張りの結論を待たずに作り直して鳴る', `見張り ${r4.health} → 出口 ${t4.first.made} 個目 ${a4.health}`);
+      // ふつうに戻ってすぐ触ったとき
+      await leave(null, 220);
+      const t5 = await tap(), a5 = await settle();
+      if (fragile) n++;
+      check(t5.first.made === n && t5.played && good(a5), fragile ? 'ふつうに戻ってすぐ触ったとき：作り直して鳴る' : 'ふつうに戻ってすぐ触ったとき：作り直さずに鳴る', `出口 ${t5.first.made} 個`);
+
+      // 止まったまま、しばらく触らないとき：何も言わずに擬音の文字で補い、触れば音に戻る（触れば直るので、わざわざ知らせない）
+      await leave('stuck', 3500);
+      const q1 = await peek(), tq = await tap(), q2 = await settle();
+      n++;
+      check(q1.health === 'bad' && q1.down && q1.ono && !q1.toast && q1.on && tq.first.made === n && tq.played && good(q2) && !q2.toast.includes('音が'),
+        '止まったまま触らずにいる間：黙って擬音の文字で補い、触れば作り直して音に戻る', `触る前 ${JSON.stringify({ down: q1.down, ono: q1.ono, toast: q1.toast })} → 出口 ${tq.first.made} 個目 ${q2.health} 擬音 ${q2.ono}`);
+
+      // 作り直しても出せない間（電話中など）：モードは変えずに擬音の文字で補い、出せるようになったら戻る
+      await p6.evaluate(() => { window.__dead = 'stuck'; });
+      await leave('stuck');
+      await tap();
+      await sleep(3600);
+      const d1 = await peek();
+      check(d1.on && d1.saved === true && d1.down && d1.ono && d1.toast.includes('擬音の文字'), '作り直しても出せない間：普段モードのまま、擬音の文字で補うと知らせる', JSON.stringify(d1));
+      await p6.evaluate(() => { window.__dead = null; });
+      await tap();
+      await sleep(1100);
+      const d2 = await peek();
+      check(good(d2) && d2.toast.includes('音が戻りました'), '出せるようになったら：次に触った瞬間に音が戻り、擬音の文字は消える', JSON.stringify(d2));
+
+      // 手で入れ直す：普段モードのまま「普段」をもう一度押す。出口の細かさが変わっていても、残響ごと作り直せる
+      await sleep(900);
+      await p6.click('#b-settings');
+      await sleep(200);
+      const before = (await peek()).made;
+      const rate0 = await p6.evaluate(() => window.__issen.sound.ctx.sampleRate);
+      await p6.evaluate((r) => { window.__rate = r === 48000 ? 44100 : 48000; }, rate0);
+      await p6.click('#m-settings [data-mode="on"]');
+      await sleep(900);
+      const m1 = await peek();
+      const rev = await p6.evaluate(() => { const s = window.__issen.sound, b = s.n.conv.buffer; return { rate: s.ctx.sampleRate, ir: b ? b.sampleRate : 0 }; });
+      check(m1.made === before + 1 && m1.state === 'running' && m1.on && m1.toast.includes('入れ直しました') && m1.health === 'ok' && rev.rate !== rate0 && rev.ir === rev.rate && m1.wind,
+        '「普段」をもう一度押すと、出口を作り直す（細かさが変わっても残響ごと）', `出口 ${before} → ${m1.made} 個、${rate0} → ${rev.rate}Hz、残響 ${rev.ir}Hz`);
+      await p6.click('#m-settings [data-close]');
+      const t6 = await tap();
+      check(t6.played, '作り直したあとも鳴る');
+      check(errs.length === 0, '（6）コンソールにエラーが出ていない', errs.join(' | '));
+      await c6.close();
     }
   } catch (e) {
     fails++;

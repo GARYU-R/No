@@ -71,25 +71,43 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
 
   // ---- 音 --------------------------------------------------------------------
   // 消音モード：音なし・擬音の文字あり ／ 普段モード：音あり・擬音の文字なし
+  // 普段モードでも、音を出せない間（電話中・ブラウザから戻った直後に出口が止まったまま、など）は擬音の文字で補う
+  const syncOno = () => { stage.ono = !sound.on || sound.down; };
   function setSound(on, o = {}) {
     sound.set(on, !o.boot);
-    stage.ono = !sound.on;
+    syncOno();
     for (const b of $$('[data-mode]')) {
       const act = (b.dataset.mode === 'on') === sound.on;
       b.classList.toggle('on', act);
       b.setAttribute('aria-pressed', String(act));
     }
-    for (const el of $$('.mode-note')) el.textContent = sound.on ? '普段：音が鳴る。擬音の文字は出ない。聞こえないときは本体の音量とマナーモードを確認' : '消音：音は鳴らない。擬音の文字で伝える';
+    for (const el of $$('.mode-note')) el.textContent = sound.on ? '普段：音が鳴る。擬音の文字は出ない。聞こえないときは本体の音量とマナーモードを確認して、「普段」をもう一度押す' : '消音：音は鳴らない。擬音の文字で伝える';
     if (o.boot) return;
     store.d.sound = sound.on;
     store.save();
     sound.play('modeOn');
     toast(o.blocked ? 'この画面では音を鳴らせないので、消音モードに戻しました' : sound.on ? '普段モード：音あり・擬音の文字なし' : '消音モード：音なし・擬音の文字あり', o.blocked ? 4000 : 2200);
   }
-  // 音を鳴らせない環境で普段モードのままだと、音も擬音の文字もなくなる。消音モードに戻して知らせる
+  // 一度も音を鳴らせない環境で普段モードのままだと、音も擬音の文字もなくなる。消音モードに戻して知らせる
   sound.onBlocked = () => setSound(false, { blocked: true });
+  // 鳴っていた音が出せなくなった：モードは変えず、直るまで擬音の文字で補う（触るたびに出口を作り直す。直れば文字は消える）。
+  // 触れば直る見込みのうちは黙って補い、触っても直らなかったとき（loud）にだけ言葉で知らせる
+  sound.onHealth = (ok, loud) => {
+    syncOno();
+    if (loud) toast(ok ? '音が戻りました' : '音が出せないので、いまは擬音の文字で伝えます', ok ? 1800 : 3600);
+  };
   if (!sound.available) for (const el of $$('.mode, .mode-row')) el.hidden = true;
-  for (const b of $$('[data-mode]')) b.addEventListener('click', () => { if ((b.dataset.mode === 'on') !== sound.on) setSound(b.dataset.mode === 'on'); });
+  for (const b of $$('[data-mode]')) {
+    b.addEventListener('click', () => {
+      const on = b.dataset.mode === 'on';
+      if (on !== sound.on) { setSound(on); return; }
+      if (!on) return;
+      // もう普段モードのときに「普段」を押したら、音の出口を作り直す（音が出なくなったときの手動の直し方）
+      sound.renew();
+      sound.play('modeOn');
+      toast('音を入れ直しました');
+    });
+  }
   // ボタンを押した音（札は対戦の中で鳴らすので除く。data-snd="off" は鳴らさない）
   document.addEventListener('click', (e) => {
     const el = e.target.closest ? e.target.closest('button, .switch') : null;
@@ -110,6 +128,13 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       else stage.setView('backdrop');
     });
     sound.amb(id === 'battle' ? 1 : id === 'title' ? 0.7 : 0.5);
+    if (id !== 'battle') sound.tense(0);
+  }
+  // 場の張り詰め（0〜）：どちらかの気が3つ以上になると、細い風が鳴りはじめる。気が増えるほど強く、
+  // どちらかが背水なら少し、死闘ならさらに上乗せする。ki0・ki1 は、演出の途中の気の数を渡すときに使う
+  function tension(st, ki0 = st.p[0].ki, ki1 = st.p[1].ki) {
+    const k = Math.max(ki0, ki1);
+    return (k >= 5 ? 1 : k === 4 ? 0.62 : k === 3 ? 0.34 : 0) + (st.p.some((p) => isBackwater(p, CFG)) ? 0.22 : 0) + (isDeath(st, CFG) ? 0.3 : 0);
   }
   function openModal(id) { $('#' + id).hidden = false; }
   function closeModal(id) { $('#' + id).hidden = true; }
@@ -502,6 +527,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       while (!this.aborted && !this.st.over) {
         const st = this.st;
         hud.sync(st);
+        sound.tense(tension(st));
         hud.status('思考中'); hud.waver(0);
         stage.showCard(0, null); stage.showCard(1, null);
         if (isDeath(st, CFG) && !deathShown) {
@@ -549,14 +575,15 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
             }
           } else {
             if (kind === 'gain') {
-              // 増えた気の数だけ、琴が一音ずつ上がる。相手の気は1オクターブ低く鳴る
+              // 増えた気の数だけ「シュボッ」と灯る。段が上がるほど明るく鋭い。相手の気は低く鳴る
               const from = Math.max(0, ev.kiBefore[s] - ev.spent[s]);
               for (let k = from + 1, i = 0; k <= after.ki[s]; k++, i++) {
-                sound.play(`ki${k}`, { delay: i * 0.08 + (s === 0 ? 0 : 0.05), rate: s === 0 ? 1 : 0.5, gain: s === 0 ? 1 : 0.7, pan: s === 0 ? -0.25 : 0.25 });
+                sound.play(`ki${k}`, { delay: i * 0.11 + (s === 0 ? 0 : 0.05), rate: s === 0 ? 1 : 0.75, gain: s === 0 ? 1 : 0.8, pan: s === 0 ? -0.25 : 0.25 });
               }
             }
             hud.ki(s, after.ki[s], kind === 'gain');
             stage.fighters[s].ki = after.ki[s];
+            sound.tense(tension(st, stage.fighters[0].ki, stage.fighters[1].ki), 0.8);
           }
         });
         if (this.aborted) return;
@@ -572,6 +599,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
           deathShown = false;
           stage.tween(stage, 'death', 0, 500);
           sound.amb(1);
+          sound.tense(tension(next));
           if (this.boss) next.p[1].ki = Math.max(next.p[1].ki, 1);
           hud.sync(next);
           const sub = ev.double ? '相討ち　仕切り直し' : ev.roundWinner === 0 ? '相手は気1から（雪辱）' : '雪辱：気1から';
@@ -580,6 +608,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       }
       if (this.aborted) return;
       clearInterval(this.watch);
+      sound.tense(0, 2); // 決着：張り詰めた空気がほどける
       await stage.wait(500);
       this.finish();
     }

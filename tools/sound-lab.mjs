@@ -83,9 +83,22 @@ function measure(x) {
   for (let i = 0; i < n; i++) { pacc += hp[i] * hp[i]; if (i >= w) pacc -= hp[i - w] * hp[i - w]; if (pacc > pb) pb = pacc; }
   let end = 0;
   for (let i = Math.max(0, n - Math.round(SR * 0.002)); i < n; i++) end = Math.max(end, Math.abs(x[i]));
+  // スマホで聞こえる分について：重心（低いほど重く聞こえる）と、音程のはっきり具合（高いほど「ポ」「ピ」と澄んで聞こえる）
+  let pc = 0, pt = 0, crest = 0, cw = 0;
+  for (const m of stft(hp)) {
+    let e = 0, mx = 0;
+    for (let b = 4; b < m.length; b++) { const v = m[b] * m[b]; e += v; if (v > mx) mx = v; pc += ((b * SR) / WIN) * v; }
+    pt += e;
+    if (e > 0) { crest += e * 10 * Math.log10(mx / (e / (m.length - 4))); cw += e; }
+  }
+  // 鳴っている長さ：最大値の 1/10 を超えている区間
+  let a10 = 0, b10 = 0;
+  for (let i = 0; i < n; i++) if (Math.abs(x[i]) >= pk * 0.1) { a10 = i; break; }
+  for (let i = n - 1; i >= 0; i--) if (Math.abs(x[i]) >= pk * 0.1) { b10 = i; break; }
   return {
     dur: n / SR, peak: pk, rms: dB(Math.sqrt(sum / n)), loud: dB(Math.sqrt(best / Math.min(w, n))),
     phone: dB(Math.sqrt(pb / Math.min(w, n))), att: ((i90 - i5) / SR) * 1000, cen: tot ? cen / tot : 0, band: band.map((e) => Math.round((100 * e) / (tot || 1))), end: dB(end), frames,
+    pcen: pt ? pc / pt : 0, tone: cw ? crest / cw : 0, len: ((b10 - a10) / SR) * 1000,
   };
 }
 
@@ -216,7 +229,7 @@ function timeline(file, marksFile) {
 if (wavIn) { timeline(wavIn, marksIn); process.exit(0); }
 
 if (out) fs.mkdirSync(out, { recursive: true });
-console.log('name         dur   peak  loud phone  mix  pmix   att   centroid  <200 <800 <3k <8k 8k+  end   ms');
+console.log('name         dur   peak  loud phone  mix  pmix   att   centroid  <200 <800 <3k <8k 8k+  end   ms   pcen tone   len');
 const rows = [];
 let total = 0, totalMs = 0;
 for (const name of names) {
@@ -231,7 +244,7 @@ for (const name of names) {
   rows.push({ name, x, m });
   console.log(
     `${name.padEnd(12)} ${m.dur.toFixed(2).padStart(5)} ${m.peak.toFixed(2)} ${m.loud.toFixed(0).padStart(5)} ${m.phone.toFixed(0).padStart(5)} ${(m.loud + cue.g).toFixed(0).padStart(5)} ${(m.phone + cue.g).toFixed(0).padStart(5)} ` +
-    `${m.att.toFixed(1).padStart(6)} ${m.cen.toFixed(0).padStart(7)}   ${m.band.map((v) => String(v).padStart(3)).join('  ')} ${m.end.toFixed(0).padStart(5)} ${ms.toFixed(0).padStart(4)}`,
+    `${m.att.toFixed(1).padStart(6)} ${m.cen.toFixed(0).padStart(7)}   ${m.band.map((v) => String(v).padStart(3)).join('  ')} ${m.end.toFixed(0).padStart(5)} ${ms.toFixed(0).padStart(4)} ${m.pcen.toFixed(0).padStart(6)} ${m.tone.toFixed(0).padStart(4)} ${m.len.toFixed(0).padStart(5)}`,
   );
   for (const c of chans) for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i])) { console.log(`  !! ${name}: non-finite sample at ${i}`); break; }
   if (out) wav(path.join(out, `${name}.wav`), chans);
