@@ -66,7 +66,11 @@
         <input id="join-code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0000">
         <button class="btn btn-ink" id="b-join"><b>入る</b></button>
       </div>
-      <p class="note">相手も同じページを開いて、同じ部屋番号に入るだけ。アプリやログインは不要です。</p>
+      <ol class="steps">
+        <li>1台目で「部屋を作る」を押す</li>
+        <li>出てきた4桁の番号を、2台目のこの画面で入れて「入る」</li>
+      </ol>
+      <p class="note">2台とも、同じこのページを開くだけ。アプリやログインは不要です。</p>
     </div>
     <div class="lobby net-off" id="net-off" hidden>
       <p class="net-off-t">この画面からは通信対戦ができません</p>
@@ -88,6 +92,17 @@
       <p class="room-status" id="room-status">接続しています…</p>
       <button class="btn btn-main" id="b-ready" disabled><b>準備OK</b></button>
       <button class="btn btn-ghost btn-sm" id="b-leave">部屋を出る</button>
+      <button class="relay-line" id="relay-line" type="button" aria-expanded="false" aria-controls="relay-detail">
+        <span class="relay-dots" id="relay-dots"></span><span id="relay-sum">中継サーバー</span><span class="relay-more">詳しく</span>
+      </button>
+      <div class="relay-detail" id="relay-detail" hidden>
+        <table class="relay-table">
+          <thead><tr><th>中継サーバー</th><th>接続</th><th>自分</th><th>相手</th></tr></thead>
+          <tbody id="relay-rows"></tbody>
+        </table>
+        <p class="relay-peer" id="relay-peer"></p>
+        <p class="note">2台とも同じ行の「自分」に○がつけば、その中継サーバーで対戦できます。片方の端末で全部が×なら、その回線（学校や会社のWi-Fiなど）で止められているかもしれません。モバイル回線に切り替えると直ることがあります。</p>
+      </div>
     </div>
   </section>
 

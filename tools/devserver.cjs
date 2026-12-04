@@ -27,10 +27,21 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server, path: '/mqtt', handleProtocols: (protocols) => (protocols.has('mqtt') ? 'mqtt' : false) });
-wss.on('connection', (ws) => {
-  const stream = createWebSocketStream(ws);
-  aedes.handle(stream);
+// /mqtt はだれでも使える中継、/mqtt-auth は名前・合言葉（public / public）が必要な中継
+const locked = require('aedes')({
+  authenticate: (client, user, pass, done) => {
+    const ok = user === 'public' && String(pass || '') === 'public';
+    if (ok) return done(null, true);
+    const err = new Error('bad user name or password'); err.returnCode = 4;
+    return done(err, false);
+  },
+});
+const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has('mqtt') ? 'mqtt' : false) });
+server.on('upgrade', (req, socket, head) => {
+  const p = new URL(req.url, 'http://x').pathname;
+  const broker = p === '/mqtt' ? aedes : p === '/mqtt-auth' ? locked : null;
+  if (!broker) { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, (ws) => broker.handle(createWebSocketStream(ws)));
 });
 let msgs = 0;
 aedes.on('publish', (packet, client) => { if (client) msgs++; });

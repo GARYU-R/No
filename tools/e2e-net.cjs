@@ -110,7 +110,20 @@ async function playMatch(A, B, label) {
     await setName(B, '乙');
     await A.waitForFunction(() => !document.querySelector('#b-ready').disabled, null, { timeout: 15000 });
     await B.waitForFunction(() => !document.querySelector('#b-ready').disabled, null, { timeout: 15000 });
+    // いったん出て、同じ番号で入り直しても組み直せる（以前はここで二度とつながらなかった）
+    await B.click('#b-leave');
+    await A.waitForFunction(() => document.querySelector('#b-ready').disabled, null, { timeout: 15000 });
+    console.log('after B left, A says:', await A.textContent('#room-status'));
+    await B.fill('#join-code', code.replace(/\d/g, (d) => String.fromCharCode(0xff10 + Number(d)))); // 全角で入れても通る
+    await B.click('#b-join');
+    await A.waitForFunction(() => !document.querySelector('#b-ready').disabled, null, { timeout: 15000 });
+    await B.waitForFunction(() => !document.querySelector('#b-ready').disabled, null, { timeout: 15000 });
+    console.log('re-joined OK');
+    await B.click('#relay-line');
+    await sleep(2300);
     await B.screenshot({ path: path.join(out, 'n2-guest-paired.png') });
+    console.log('B relay:', (await B.textContent('#relay-sum')), '/', (await B.textContent('#relay-peer')));
+    await B.click('#relay-line');
     await A.click('#b-ready');
     await sleep(400);
     await A.screenshot({ path: path.join(out, 'n3-host-ready.png') });

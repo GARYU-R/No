@@ -2,12 +2,17 @@
 // ・MQTT 3.1.1 over WebSocket の最小クライアント（QoS0 のみ）
 // ・複数の中継サーバーに同時接続し、届いた中で一番新しい状態を採用する
 // ・各端末は「自分の状態一式」を送り続ける（取りこぼしても自動で追いつく）
+// ・2台が同じ中継サーバーに1つでもつながれば対戦できる。学校や会社の回線は
+//   443番以外のポートを止めることが多いので、443番のサーバーを複数入れておく
 
 export const BROKERS = [
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://broker.hivemq.com:8884/mqtt',
-  'wss://mqtt.eclipseprojects.io/mqtt',
+  { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+  { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
+  { name: 'Eclipse', url: 'wss://mqtt.eclipseprojects.io/mqtt' }, // 443番
+  { name: 'shiftr.io', url: 'wss://public:public@public.cloud.shiftr.io' }, // 443番（公開用の共通ID）
+  { name: 'Mosquitto', url: 'wss://test.mosquitto.org:8081' },
 ];
+const LOBBY_GHOST_MS = 10000; // 対戦前、この時間なにも届かない相手は「いなくなった」とみなす
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -44,9 +49,26 @@ function packet(type, body) {
   return new Uint8Array([type, ...varLen(body.length), ...body]);
 }
 
+// 'wss://user:pass@host/path' → 接続先と、CONNECT で送る名前・合言葉に分ける
+function parseBroker(b) {
+  const def = typeof b === 'string' ? { url: b } : b;
+  try {
+    const u = new URL(def.url);
+    const user = decodeURIComponent(u.username), pass = decodeURIComponent(u.password);
+    u.username = ''; u.password = '';
+    return { name: def.name || u.hostname, url: u.toString(), user, pass };
+  } catch (e) {
+    return { name: def.name || String(def.url), url: String(def.url), user: '', pass: '' };
+  }
+}
+
 class MqttWs {
-  constructor(url, clientId, topic, { onMessage, onState }) {
-    this.url = url;
+  constructor(broker, clientId, topic, { onMessage, onState }) {
+    const b = parseBroker(broker);
+    this.name = b.name;
+    this.url = b.url;
+    this.user = b.user;
+    this.pass = b.pass;
     this.clientId = clientId;
     this.topic = topic;
     this.onMessage = onMessage;
@@ -60,6 +82,10 @@ class MqttWs {
     this.ping = null;
     this.timer = null;
     this.lastRx = 0;
+    this.fails = 0; // 前回つながってから失敗した回数（画面の診断用）
+    this.echo = 0; // 自分の送った状態がこのサーバー経由で戻ってきた時刻
+    this.peer = 0; // 相手の状態がこのサーバー経由で届いた時刻
+    this.refused = 0; // CONNACK の拒否コード
     this.open();
   }
 
@@ -70,6 +96,7 @@ class MqttWs {
       ws = new WebSocket(this.url, ['mqtt']);
     } catch (e) {
       if (e && e.name === 'SecurityError') markBlocked();
+      this.fails++;
       this.schedule();
       return;
     }
@@ -77,7 +104,11 @@ class MqttWs {
     this.ws = ws;
     const giveUp = setTimeout(() => { if (!this.ok) try { ws.close(); } catch (e) { /* noop */ } }, 8000);
     ws.onopen = () => {
-      const body = [...str('MQTT'), 4, 0x02, 0, 30, ...str(this.clientId)];
+      // 接続フラグ：0x02 = clean session、0x80/0x40 = 名前・合言葉つき
+      const flags = 0x02 | (this.user ? 0x80 : 0) | (this.pass ? 0x40 : 0);
+      const body = [...str('MQTT'), 4, flags, 0, 30, ...str(this.clientId)];
+      if (this.user) body.push(...str(this.user));
+      if (this.pass) body.push(...str(this.pass));
       this.send(packet(0x10, body));
     };
     ws.onmessage = (e) => {
@@ -89,12 +120,19 @@ class MqttWs {
       this.buf = joined;
       this.parse();
     };
-    ws.onclose = () => {
+    // 切れた・つながらなかった（環境によって close が来ず error だけのこともある）
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
       clearTimeout(giveUp);
+      if (this.ws !== ws) return; // 張り直した後の古い接続
+      if (!this.ok) this.fails++;
       this.down();
       this.schedule();
     };
-    ws.onerror = () => { /* onclose が続けて呼ばれる */ };
+    ws.onclose = end;
+    ws.onerror = () => { if (ws.readyState !== 1) end(); };
   }
 
   parse() {
@@ -123,6 +161,8 @@ class MqttWs {
       if (body[1] === 0) {
         this.ok = true;
         this.retry = 0;
+        this.fails = 0;
+        this.refused = 0;
         const id = this.pid++;
         this.send(packet(0x82, [id >> 8, id & 255, ...str(this.topic), 0]));
         clearInterval(this.ping);
@@ -133,6 +173,7 @@ class MqttWs {
         }, 20000);
         this.onState();
       } else {
+        this.refused = body[1];
         try { this.ws.close(); } catch (e) { /* noop */ }
       }
     } else if (type === 3) { // PUBLISH
@@ -196,14 +237,26 @@ class MqttWs {
 // 複数サーバーへの同時接続
 export class Relay {
   constructor({ urls, topic, onMessage, onState }) {
-    const cid = 'issen-' + Math.random().toString(36).slice(2, 10);
+    // クライアントIDは英数字だけ（どのサーバーでも必ず受け付けられる形）
+    const cid = 'issen' + randomId(10);
     this.topic = topic;
-    this.links = urls.map((u, k) => new MqttWs(u, `${cid}-${k}`, topic, {
+    this.links = urls.map((u, k) => new MqttWs(u, `${cid}${k}`, topic, {
       onMessage: (t, text) => onMessage(text, k),
       onState: () => onState(this.count()),
     }));
   }
   count() { return this.links.filter((l) => l.ok).length; }
+  // 画面の診断用：サーバーごとの状態
+  report() {
+    const now = Date.now();
+    return this.links.map((l) => ({
+      name: l.name,
+      state: l.ok ? 'ok' : l.fails > 0 ? 'fail' : 'wait',
+      echo: l.ok && now - l.echo < 8000,
+      peer: now - l.peer < 8000,
+      refused: l.refused,
+    }));
+  }
   publish(obj) {
     const text = JSON.stringify(obj);
     let n = 0;
@@ -233,9 +286,13 @@ export function newRoomCode() {
 //   role 'h'|'g' / name / title / partner / rd(準備できた試合番号) / m(試合番号)
 //   c[] コミット / r[] 公開（"手.塩"）/ w 迷った回数（wt 手番の）/ bye 退出
 export class Room {
-  constructor({ code, role, id, name, title, brokers = BROKERS, onChange }) {
+  // id は入室ごとに新しく作る（同じ端末が入り直しても、相手が古い番号の続きと取り違えない）
+  constructor({ code, role, id = randomId(12), name, title, brokers = BROKERS, onChange, ghostMs = LOBBY_GHOST_MS }) {
     this.code = code;
     this.id = id;
+    this.ghostMs = ghostMs;
+    this.inMatch = false; // 一度でも試合が始まったら true（対戦前だけ相手の入れ替えを許す）
+    this.closed = false;
     this.onChange = onChange || (() => {});
     this.seq = 0;
     this.st = { role, name, title, partner: null, rd: -1, m: -1, c: [], r: [], w: 0, wt: -1, bye: false };
@@ -247,11 +304,11 @@ export class Room {
     this.relay = new Relay({
       urls: brokers,
       topic: `issen-duel/v1/${code}`,
-      onMessage: (text) => this.receive(text),
+      onMessage: (text, k) => this.receive(text, k),
       onState: (n) => {
-        const first = this.links === 0 && n > 0;
+        const more = n > this.links; // つながったサーバーが増えたら、すぐ自分の状態を流す
         this.links = n;
-        if (first) this.send();
+        if (more) this.send();
         this.evaluate();
         this.onChange('link');
       },
@@ -279,11 +336,14 @@ export class Room {
     this.relay.publish({ v: 1, id: this.id, seq: this.seq, st: this.st });
   }
 
-  receive(text) {
+  receive(text, k = -1) {
     let msg;
     try { msg = JSON.parse(text); } catch (e) { return; }
-    if (!msg || msg.v !== 1 || typeof msg.id !== 'string' || msg.id === this.id) return;
+    if (!msg || msg.v !== 1 || typeof msg.id !== 'string') return;
+    const link = this.relay && this.relay.links[k];
+    if (msg.id === this.id) { if (link) link.echo = Date.now(); return; } // 自分の声が戻ってきた＝このサーバーは使える
     if (!msg.st || typeof msg.st !== 'object' || typeof msg.seq !== 'number') return;
+    if (link) link.peer = Date.now();
     const known = this.peers.get(msg.id);
     if (known) {
       known.seen = Date.now();
@@ -301,6 +361,19 @@ export class Room {
   // 組み合わせを決める
   evaluate() {
     const before = this.status;
+    // 対戦前に相手がいなくなったら、組み合わせを解いて待ち直す
+    //  ・ホスト：ゲストが退出した／応答が途絶えた → 部屋を開け直す（入り直しを受け付ける）
+    //  ・ゲスト：ホストの応答が途絶えた → 探し直す（退出なら「相手が部屋を出ました」のまま）
+    if (this.oppId && !this.inMatch && !this.closed) {
+      const o = this.peers.get(this.oppId);
+      const ghost = !o || (!o.st.bye && Date.now() - o.seen > this.ghostMs);
+      if (ghost || (o.st.bye && this.st.role === 'h')) {
+        this.peers.delete(this.oppId);
+        this.oppId = null;
+        this.update({ partner: null }); // ここから evaluate がもう一度走り、状態の変化も知らせる
+        return;
+      }
+    }
     if (this.links === 0 && this.status !== 'paired') this.status = 'connecting';
     if (this.st.role === 'h') {
       if (this.oppId) {
@@ -309,7 +382,7 @@ export class Room {
         else this.status = 'paired';
       } else {
         for (const [pid, p] of this.peers) {
-          if (p.st.role === 'g' && !p.st.bye && (p.st.partner === null || p.st.partner === this.id)) {
+          if (p.st.role === 'g' && !p.st.bye && Date.now() - p.seen < this.ghostMs && (p.st.partner === null || p.st.partner === this.id)) {
             this.oppId = pid;
             this.update({ partner: pid });
             return;
@@ -326,7 +399,7 @@ export class Room {
       } else {
         let full = false;
         for (const [pid, p] of this.peers) {
-          if (p.st.role !== 'h' || p.st.bye) continue;
+          if (p.st.role !== 'h' || p.st.bye || Date.now() - p.seen > this.ghostMs) continue;
           if (p.st.partner === null || p.st.partner === this.id) {
             this.oppId = pid;
             this.update({ partner: pid });
@@ -346,6 +419,8 @@ export class Room {
   }
 
   close() {
+    if (this.closed) return;
+    this.closed = true;
     this.st.bye = true;
     this.seq++;
     this.send();
@@ -362,7 +437,7 @@ function clean(st) {
     role: st.role === 'h' ? 'h' : 'g',
     name: s(st.name, 12) || '名無し',
     title: s(st.title, 8),
-    partner: typeof st.partner === 'string' ? st.partner.slice(0, 20) : null,
+    partner: typeof st.partner === 'string' ? st.partner.slice(0, 24) : null,
     rd: int(st.rd, -1),
     m: int(st.m, -1),
     c: arr(st.c, 24),

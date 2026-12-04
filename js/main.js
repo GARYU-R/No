@@ -701,6 +701,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   // ---- 通信対戦 --------------------------------------------------------------
   let room = null;
   let lobbyMatch = 0;
+  const digits = (v) => String(v || '').normalize('NFKC').replace(/\D/g, ''); // 全角の数字も半角にそろえる
 
   function openLobby(code) {
     show('lobby');
@@ -716,7 +717,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   function enterRoom(code, role) {
     leaveLobby();
     lobbyMatch = 0;
-    room = new Room({ code, role, id: store.d.id, name: myName(), title: rankOf(), brokers, onChange: () => lobbyUpdate() });
+    room = new Room({ code, role, name: myName(), title: rankOf(), brokers, onChange: () => lobbyUpdate() });
     $('#lobby-start').hidden = true;
     $('#lobby-room').hidden = false;
     $('#room-code').textContent = code;
@@ -729,7 +730,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   }
   $('#b-create').addEventListener('click', () => { buzz(10); enterRoom(newRoomCode(), 'h'); });
   $('#b-join').addEventListener('click', () => {
-    const code = $('#join-code').value.replace(/\D/g, '');
+    const code = digits($('#join-code').value);
     if (code.length !== 4) { toast('4桁の部屋番号を入れてください'); return; }
     buzz(10);
     enterRoom(code, 'g');
@@ -790,14 +791,15 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       }
       return;
     }
+    renderRelay();
     const o = room.opp;
     const st = room.status;
     const msg = {
       connecting: '中継サーバーに接続しています…',
-      waiting: '相手を待っています。部屋番号か招待リンクを送ってください',
+      waiting: `相手を待っています。2台目で「対戦」→ 番号 ${room.code} を入れて「入る」`,
       searching: '部屋を探しています…',
       paired: '相手が来た！ 準備ができたら「準備OK」',
-      full: 'この部屋は満員です。別の番号を試してください',
+      full: 'この部屋にはほかの人がいます。少し待つか、番号を確かめてください',
       left: '相手が部屋を出ました',
     }[st] || '';
     let line = msg;
@@ -805,7 +807,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       if (framed && room.links === 0) { netOff(); return; }
       line = 'つながりにくいようです。通信環境を確認してください（そのまま待つこともできます）';
     }
-    if (st === 'searching' && Date.now() - room.started > 12000) line = '部屋が見つかりません。番号を確かめるか、相手に部屋を作ってもらってください';
+    if (st === 'searching' && Date.now() - room.started > 12000) line = `部屋 ${room.code} が見つかりません。1台目の画面の番号と同じか確かめてください`;
     $('#room-status').textContent = line;
     $('#lb-op').textContent = o && st !== 'full' ? o.name : '……';
     const meReady = room.st.rd >= lobbyMatch;
@@ -819,8 +821,40 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
     else if (st === 'paired' && meReady && !opReady) $('#room-status').textContent = '相手の準備を待っています…';
   }
 
+  // 中継サーバーごとのつながり具合（つながらないときの手がかり）
+  function renderRelay() {
+    if (!room) return;
+    const rep = room.relay.report();
+    const okN = rep.filter((r) => r.state === 'ok').length;
+    const peerN = rep.filter((r) => r.peer).length;
+    const dots = $('#relay-dots');
+    if (dots.children.length !== rep.length) { dots.textContent = ''; for (let i = 0; i < rep.length; i++) dots.append(document.createElement('i')); }
+    rep.forEach((r, i) => { dots.children[i].className = r.peer ? 'peer' : r.state; });
+    $('#relay-sum').textContent = `中継サーバー ${okN}/${rep.length}`;
+    if ($('#relay-detail').hidden) return;
+    const mark = (v, y, n, w) => { const td = document.createElement('td'); td.textContent = v === true ? y : v === false ? n : w; td.className = v === true ? 'y' : v === false ? 'n' : 'w'; return td; };
+    const rows = $('#relay-rows');
+    rows.textContent = '';
+    const anyPeer = peerN > 0 || !!room.opp;
+    for (const r of rep) {
+      const tr = document.createElement('tr');
+      const name = document.createElement('td'); name.textContent = r.name;
+      const conn = r.state === 'ok' ? true : r.state === 'fail' ? false : null;
+      tr.append(name, mark(conn, '○', r.refused ? `×(${r.refused})` : '×', '…'), mark(r.state === 'ok' ? r.echo : null, '○', '×', '―'), mark(anyPeer ? r.peer : null, '○', '×', '―'));
+      rows.append(tr);
+    }
+    $('#relay-peer').textContent = peerN > 0 ? `相手の信号：届いています（${peerN}つのサーバー経由）` : '相手の信号：まだ届いていません';
+  }
+  $('#relay-line').addEventListener('click', () => {
+    const d = $('#relay-detail');
+    d.hidden = !d.hidden;
+    $('#relay-line').setAttribute('aria-expanded', String(!d.hidden));
+    renderRelay();
+  });
+
   function startNet(m) {
     if (!room) return;
+    room.inMatch = true;
     const o = room.opp;
     battle = new Battle({
       mode: 'net', room, m, opp: new NetOpp(room, m), oppName: o ? o.name : '相手', oppTitle: o ? o.title : '', oppLook: NET_LOOK, timer: 10, intro: '通信対戦',
@@ -845,7 +879,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   show('title');
   (async () => {
     if (!store.d.name) await askName();
-    const code = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
+    const code = digits(params.get('room')).slice(0, 4);
     if (code.length === 4) {
       openLobby(code);
       enterRoom(code, 'g');
@@ -855,6 +889,18 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   addEventListener('beforeunload', () => { if (room) room.close(); });
+  // iPhone では beforeunload が来ないことがあるので pagehide でも退出を伝える
+  addEventListener('pagehide', () => { if (room) room.close(); });
+  addEventListener('pageshow', (e) => {
+    // 戻るボタンなどでページが復元されたとき、閉じた部屋に居続けないようにする
+    if (e.persisted && room && room.closed) {
+      if (battle) { battle.abort(); battle = null; }
+      room = null;
+      $('#lobby-start').hidden = false;
+      $('#lobby-room').hidden = true;
+      if (current === 'battle' || current === 'lobby') { openLobby(); toast('通信が切れました。もう一度入ってください', 3000); }
+    }
+  });
   // スマホで裏に回して戻ったとき、通信をすぐ立て直す
   document.addEventListener('visibilitychange', () => { if (!document.hidden && room) room.wake(); });
   addEventListener('online', () => { if (room) room.wake(); });
