@@ -45,6 +45,9 @@ class Sound {
     this.ambWant = 0; this.ambSrc = null;
     this.hushed = false;
     this.touchAt = -1e9;
+    this.ran = false; // 出口が一度でも開いたか
+    this.onBlocked = null; // 音を鳴らせない環境だと分かったときに呼ぶ関数（呼ぶ側が入れる）
+    this.watchT = 0;
     this.trace = null; // 検証用：配列を入れておくと、鳴らそうとした音が記録される
     if (!AC || typeof document === 'undefined') return;
     // ブラウザは「画面を触った瞬間」にしか音の出口を開かせてくれない
@@ -72,7 +75,21 @@ class Sound {
     if (!this.on) return;
     if (!this.ctx) this.open();
     const c = this.ctx;
-    if (c && c.state !== 'running' && !document.hidden) c.resume().catch(() => {});
+    if (c && c.state === 'running') { this.ran = true; return; }
+    if (c && !document.hidden) c.resume().catch(() => {});
+    if (!this.ran) this.watch();
+  }
+
+  // 触ってもらったのに出口が開かない＝この環境では音を鳴らせない。
+  // 普段モードのままだと「音も擬音の文字もない」状態になるので、呼ぶ側に知らせて消音モードへ戻してもらう。
+  // 一度でも開いたことがあれば、あとで止まっても一時的なもの（電話・裏に回した）なので知らせない
+  watch() {
+    clearTimeout(this.watchT);
+    this.watchT = setTimeout(() => {
+      if (!this.on || this.ran || document.hidden) return;
+      if (this.ctx && this.ctx.state === 'running') { this.ran = true; return; }
+      if (this.onBlocked) this.onBlocked();
+    }, 1500);
   }
 
   open() {
@@ -81,6 +98,8 @@ class Sound {
       try { ctx = new AC(); } catch (e2) { return; }
     }
     this.ctx = ctx;
+    this.ran = ctx.state === 'running';
+    ctx.onstatechange = () => { if (this.ctx === ctx && ctx.state === 'running') this.ran = true; };
     // iPhone：ほかのアプリの音楽を止めずに重ねて鳴らす種類の音だと伝える（本体のマナーモードにも従う）
     try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) { /* noop */ }
 
@@ -125,6 +144,8 @@ class Sound {
   shut() {
     if (this.worker) { this.worker.terminate(); this.worker = null; }
     clearTimeout(this.cookT);
+    clearTimeout(this.watchT);
+    this.ran = false;
     const c = this.ctx;
     this.ctx = null; this.n = null; this.ambSrc = null;
     this.live.clear(); this.last.clear();

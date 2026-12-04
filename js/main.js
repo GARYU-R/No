@@ -84,8 +84,10 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
     store.d.sound = sound.on;
     store.save();
     sound.play('modeOn');
-    toast(sound.on ? '普段モード：音あり・擬音の文字なし' : '消音モード：音なし・擬音の文字あり');
+    toast(o.blocked ? 'この画面では音を鳴らせないので、消音モードに戻しました' : sound.on ? '普段モード：音あり・擬音の文字なし' : '消音モード：音なし・擬音の文字あり', o.blocked ? 4000 : 2200);
   }
+  // 音を鳴らせない環境で普段モードのままだと、音も擬音の文字もなくなる。消音モードに戻して知らせる
+  sound.onBlocked = () => setSound(false, { blocked: true });
   if (!sound.available) for (const el of $$('.mode, .mode-row')) el.hidden = true;
   for (const b of $$('[data-mode]')) b.addEventListener('click', () => { if ((b.dataset.mode === 'on') !== sound.on) setSound(b.dataset.mode === 'on'); });
   // ボタンを押した音（札は対戦の中で鳴らすので除く。data-snd="off" は鳴らさない）

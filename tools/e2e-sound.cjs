@@ -2,6 +2,8 @@
 //  1. 消音モード … 音の出口（AudioContext）を一度も開かない。擬音の文字が出る
 //  2. 普段モード … 音が鳴る。擬音の文字は出ない。筋書きどおりの勝負で、決めた音がすべて鳴る
 //  3. モードは保存される。開き直したあとも、最初に触るまで音の出口を開かない
+//  4. 音を作っている間に画面が止まらない（遅い端末を想定）
+//  5. 音を鳴らせない環境では、消音モードに戻って知らせる
 // 鳴った音は録音して、WAV と時間軸の画像（どの瞬間にどの音が鳴ったか）を出力フォルダに書き出す。
 const { chromium, devices } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
@@ -321,6 +323,42 @@ const check = (ok, label, extra = '') => { console.log(`${ok ? 'OK ' : 'NG '} ${
       const gap = await p2.evaluate(() => Math.round(window.__gap));
       check(n === 56 && errs.length === 0, `${mode}：56 種がそろうまで ${Date.now() - t1}ms、画面が止まった最長 ${gap}ms`, errs.join(' | '));
       await c2.close();
+    }
+
+    // ---- 5. 音を鳴らせない環境 ---------------------------------------------------
+    // 普段モードのままだと「音も擬音の文字もない」状態になる。消音モードに戻って、そう知らせること
+    console.log('5. 音を鳴らせない環境');
+    const blocked = {
+      '出口が開かない': () => {
+        const Real = window.AudioContext;
+        window.AudioContext = class extends Real {
+          get state() { return 'suspended'; }
+          resume() { return Promise.reject(new Error('blocked')); }
+        };
+      },
+      '出口を作れない': () => { window.AudioContext = class { constructor() { throw new Error('no audio'); } }; },
+    };
+    for (const [label, init] of Object.entries(blocked)) {
+      const c3 = await browser.newContext({ ...devices['iPhone 13'], deviceScaleFactor: 1 });
+      await c3.addInitScript(init);
+      const p3 = await c3.newPage();
+      const errs = [];
+      p3.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+      p3.on('pageerror', (e) => errs.push(e.message));
+      await p3.goto(url);
+      await p3.waitForSelector('#m-name:not([hidden])');
+      await p3.click('#m-name [data-mode="on"]');
+      const peek = () => p3.evaluate(() => ({
+        on: window.__issen.sound.on, ono: window.__issen.stage.ono, saved: window.__issen.store.d.sound,
+        pressed: document.querySelector('#m-name [data-mode="off"]').getAttribute('aria-pressed'),
+        toast: document.querySelector('#toast').textContent, shown: document.querySelector('#toast').classList.contains('on'),
+      }));
+      const before = await peek();
+      await sleep(2000);
+      const after = await peek();
+      check(before.on === true && after.on === false && after.ono === true && after.saved === false && after.pressed === 'true' && after.shown && after.toast.includes('鳴らせない') && errs.length === 0,
+        `${label}：消音モードに戻り、擬音の文字が出るようになる`, JSON.stringify(after) + (errs.length ? ' ' + errs.join(' | ') : ''));
+      await c3.close();
     }
   } catch (e) {
     fails++;
