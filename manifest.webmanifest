@@ -1,7 +1,7 @@
 {
   "name": "一閃 —ISSEN—",
   "short_name": "一閃",
-  "description": "音なしで遊べる、読み合い剣戟ゲーム",
+  "description": "音を出せない場所でも遊べる、読み合い剣戟ゲーム",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

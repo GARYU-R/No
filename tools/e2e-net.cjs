@@ -1,5 +1,6 @@
 // 2台の通信対戦を実際に操作して確認する: node tools/e2e-net.cjs [出力フォルダ]
 // ローカルの中継サーバー（tools/devserver.cjs）を使う
+// SOUND=1 を付けると、2台とも普段モード（音あり）で通し、通信対戦だけで鳴る音が鳴ったかも確かめる
 const { chromium, devices } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -10,6 +11,7 @@ fs.mkdirSync(out, { recursive: true });
 const port = 18900 + Math.floor(Math.random() * 90);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const base = `http://localhost:${port}/?debug=1&broker=ws://localhost:${port}/mqtt`;
+const SOUND = !!process.env.SOUND;
 
 async function player(browser, name, errors) {
   const ctx = await browser.newContext({ ...devices['iPhone 13'], deviceScaleFactor: 1 });
@@ -21,6 +23,10 @@ async function player(browser, name, errors) {
 async function setName(page, name) {
   await page.waitForSelector('#m-name:not([hidden])');
   await page.fill('#name-input', name);
+  if (SOUND) {
+    await page.click('#m-name [data-mode="on"]');
+    await page.evaluate(() => { window.__issen.sound.trace = []; });
+  }
   await page.click('#b-name-ok');
 }
 const state = (page) => page.evaluate(() => {
@@ -148,6 +154,22 @@ async function playMatch(A, B, label) {
     const bScreen = await B.evaluate(() => ({ title: !document.querySelector('#s-title').hidden, status: document.querySelector('#room-status').textContent }));
     console.log('after A left, B:', JSON.stringify(bScreen));
     await B.screenshot({ path: path.join(out, 'n6-B-after-leave.png') });
+    if (SOUND) {
+      for (const [who, page] of [['A', A], ['B', B]]) {
+        const s = await page.evaluate(() => {
+          const snd = window.__issen.sound;
+          const heard = {}, lost = {};
+          for (const t of snd.trace) { const m = t.can ? heard : lost; m[t.name] = (m[t.name] || 0) + 1; }
+          return { state: snd.ctx && snd.ctx.state, bufs: snd.buf.size, heard, lost };
+        });
+        const need = ['join', 'oppLock', 'select', 'lock', 'reveal', 'banner', 'hajime'].concat(who === 'B' ? ['drop'] : []);
+        const miss = need.filter((n) => !s.heard[n]);
+        const lostN = Object.keys(s.lost);
+        console.log(`sound ${who}: ${s.state}, ${s.bufs} 種, 鳴った音 ${Object.keys(s.heard).length} 種 / ${Object.values(s.heard).reduce((a, b) => a + b, 0)} 回`);
+        if (miss.length) { pass = false; console.log(`sound ${who} NG: 鳴っていない音 ${miss.join(' ')}`); }
+        if (lostN.length) { pass = false; console.log(`sound ${who} NG: 鳴らしそこねた音 ${JSON.stringify(s.lost)}`); }
+      }
+    }
   } catch (e) {
     pass = false;
     console.log('ERROR', e.message.split('\n')[0]);

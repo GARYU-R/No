@@ -3,6 +3,15 @@
 音を出せない場所でも遊べる、スマホ向けの「読み合い剣戟」ゲーム。
 1人（CPU 8人の勝ち抜き戦）でも、2人（各自のスマホで通信対戦）でも遊べます。
 
+音は2つのモードを切り替えられます（タイトル画面の右上・設定）。
+
+| モード | 音 | 擬音の描き文字（「ガキィン!!」など） |
+| --- | --- | --- |
+| 消音（初めはこちら） | 鳴らない | 出る |
+| 普段 | 鳴る | 出ない |
+
+普段モードでも、本体の音量とマナーモードに従います。
+
 - 遊ぶ：<https://garyu-r.github.io/No/>（インストール不要。ホーム画面に追加するとアプリのように起動できます）
 - 要件定義書：[docs/requirements.md](docs/requirements.md)
 
@@ -35,21 +44,28 @@
 
 ```sh
 npm install                      # テスト用の中継サーバー（aedes）だけ入ります
-npm test                         # ルールのテスト
+npm test                         # ルールと効果音のテスト
 node tools/test-net.mjs          # 通信のテスト（ローカル中継サーバー）
 node tools/sim.mjs all 900       # バランス調整用の自動対戦
 node tools/ai-check.mjs          # CPU の強さの確認
 node tools/devserver.cjs 8080    # ローカルで遊ぶ
+npm run sound-lab -- 出力フォルダ   # 効果音を WAV と、波形＋スペクトログラムの画像に書き出す
 ```
 
 ローカルで遊ぶときは `http://localhost:8080/?broker=ws://localhost:8080/mqtt` を開くと、
 公開サーバーの代わりにローカルの中継サーバーを使います。
-`tools/e2e-cpu.cjs` と `tools/e2e-net.cjs` は Playwright でスマホ画面を操作する確認用スクリプトです。
+`tools/e2e-cpu.cjs`・`tools/e2e-net.cjs`・`tools/e2e-sound.cjs` は Playwright でスマホ画面を操作する確認用スクリプトです。
+`e2e-sound.cjs` は両方のモードを通しで確かめ、実際に鳴った音を録音して、どの瞬間にどの音が鳴ったかを画像にします。
+
+効果音は音声ファイルを持たず、56種類すべてを端末の中で計算して作ります（`js/synth.js`）。
 
 | ファイル | 役割 |
 | --- | --- |
 | `js/rules.js` | ルール（純粋関数。両端末で同じ結果になる） |
 | `js/ai.js` | CPU 8人の思考と癖 |
 | `js/net.js` | MQTT over WebSocket の最小クライアント、部屋、コミット・リビール |
-| `js/fx.js` | 舞台と演出（canvas） |
+| `js/fx.js` | 舞台と演出（canvas）。音を鳴らす瞬間もここで決める |
+| `js/synth.js` | 効果音の合成（純粋関数。ブラウザと Node の両方で動く） |
+| `js/synth-worker.js` | 効果音を画面の裏で作る（Web Worker） |
+| `js/sound.js` | 音を鳴らす仕組み（Web Audio）。消音モードでは何も起動しない |
 | `js/main.js` | 画面遷移と対戦の進行 |

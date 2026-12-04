@@ -2,11 +2,12 @@
   "name": "issen",
   "version": "1.0.0",
   "private": true,
-  "description": "一閃 — 音なしで遊べる、スマホ向けの読み合い剣戟ゲーム",
+  "description": "一閃 — 音を出せない場所でも遊べる、スマホ向けの読み合い剣戟ゲーム",
   "type": "module",
   "scripts": {
-    "test": "node tools/test-rules.mjs",
-    "sim": "node tools/sim.mjs"
+    "test": "node tools/test-rules.mjs && node tools/test-sound.mjs",
+    "sim": "node tools/sim.mjs",
+    "sound-lab": "node tools/sound-lab.mjs"
   },
   "devDependencies": {
     "aedes": "^0.51.3",

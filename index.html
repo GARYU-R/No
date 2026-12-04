@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#ece2cc">
-<meta name="description" content="音なしで遊べる、スマホ向けの読み合い剣戟ゲーム。CPU勝ち抜き戦と、2台での通信対戦。">
+<meta name="description" content="音を出せない場所でも遊べる、スマホ向けの読み合い剣戟ゲーム。CPU勝ち抜き戦と、2台での通信対戦。">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="一閃">
@@ -24,6 +24,10 @@
 <main id="app">
   <!-- タイトル -->
   <section class="screen" id="s-title">
+    <div class="mode" role="group" aria-label="音のモード">
+      <button type="button" data-mode="off" data-snd="off" aria-pressed="true">消音</button>
+      <button type="button" data-mode="on" data-snd="off" aria-pressed="false">普段</button>
+    </div>
     <div class="title-top">
       <h1 class="logo"><span class="logo-1">一</span><span class="logo-2">閃</span></h1>
       <div class="logo-seal">読合<br>剣戟</div>
@@ -221,6 +225,14 @@
     <header class="sheet-head"><h2>設定</h2><button class="icon" data-close aria-label="閉じる">閉</button></header>
     <div class="sheet-body">
       <label class="field"><span>名前</span><input id="set-name" maxlength="10" autocomplete="off"></label>
+      <div class="mode-row">
+        <span class="mode-label">音</span>
+        <div class="mode" role="group" aria-label="音のモード">
+          <button type="button" data-mode="off" data-snd="off" aria-pressed="true">消音</button>
+          <button type="button" data-mode="on" data-snd="off" aria-pressed="false">普段</button>
+        </div>
+        <p class="mode-note"></p>
+      </div>
       <label class="switch"><input type="checkbox" id="set-haptic"><span>振動（対応端末のみ）</span></label>
       <label class="switch"><input type="checkbox" id="set-lite"><span>演出を控えめにする（揺れ・閃光を弱める）</span></label>
       <div class="stats" id="set-stats"></div>
@@ -235,6 +247,14 @@
     <header class="sheet-head"><h2>名を名乗れ</h2></header>
     <div class="sheet-body">
       <label class="field"><span>名前（10文字まで）</span><input id="name-input" maxlength="10" autocomplete="off" placeholder="名無しの剣客"></label>
+      <div class="mode-row">
+        <span class="mode-label">音</span>
+        <div class="mode" role="group" aria-label="音のモード">
+          <button type="button" data-mode="off" data-snd="off" aria-pressed="true">消音</button>
+          <button type="button" data-mode="on" data-snd="off" aria-pressed="false">普段</button>
+        </div>
+        <p class="mode-note"></p>
+      </div>
       <button class="btn btn-main" id="b-name-ok"><b>決める</b></button>
     </div>
   </div>

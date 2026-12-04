@@ -2,6 +2,7 @@
 import { newMatch, resolve, legal, xPower, isBackwater, isDeath, DEFAULT_CFG as CFG, S, P, F, X, N } from './rules.js';
 import { ROSTER, Model } from './ai.js';
 import { Stage, drawPortrait, E } from './fx.js';
+import { sound } from './sound.js';
 import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked } from './net.js';
 
 {
@@ -13,7 +14,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
 
   // ---- 保存 ----------------------------------------------------------------
   const KEY = 'issen.v1';
-  const DEF = { name: '', haptic: true, lite: false, cleared: 0, seenHowto: false, id: '', stats: { cpuW: 0, cpuL: 0, netW: 0, netL: 0, best: 0, issen: 0, maxHit: 0 } };
+  const DEF = { name: '', haptic: true, lite: false, sound: false, cleared: 0, seenHowto: false, id: '', stats: { cpuW: 0, cpuL: 0, netW: 0, netL: 0, best: 0, issen: 0, maxHit: 0 } };
   const store = {
     d: structuredClone(DEF),
     load() {
@@ -67,6 +68,32 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   // ---- 舞台 ------------------------------------------------------------------
   const stage = new Stage($('#stage'), $('#fx'));
   stage.lite = store.d.lite;
+
+  // ---- 音 --------------------------------------------------------------------
+  // 消音モード：音なし・擬音の文字あり ／ 普段モード：音あり・擬音の文字なし
+  function setSound(on, o = {}) {
+    sound.set(on, !o.boot);
+    stage.ono = !sound.on;
+    for (const b of $$('[data-mode]')) {
+      const act = (b.dataset.mode === 'on') === sound.on;
+      b.classList.toggle('on', act);
+      b.setAttribute('aria-pressed', String(act));
+    }
+    for (const el of $$('.mode-note')) el.textContent = sound.on ? '普段：音が鳴る。擬音の文字は出ない。聞こえないときは本体の音量とマナーモードを確認' : '消音：音は鳴らない。擬音の文字で伝える';
+    if (o.boot) return;
+    store.d.sound = sound.on;
+    store.save();
+    sound.play('modeOn');
+    toast(sound.on ? '普段モード：音あり・擬音の文字なし' : '消音モード：音なし・擬音の文字あり');
+  }
+  if (!sound.available) for (const el of $$('.mode, .mode-row')) el.hidden = true;
+  for (const b of $$('[data-mode]')) b.addEventListener('click', () => { if ((b.dataset.mode === 'on') !== sound.on) setSound(b.dataset.mode === 'on'); });
+  // ボタンを押した音（札は対戦の中で鳴らすので除く。data-snd="off" は鳴らさない）
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest ? e.target.closest('button, .switch') : null;
+    if (!el || el.disabled || el.dataset.snd === 'off' || el.classList.contains('tile')) return;
+    sound.play(el.classList.contains('btn-main') ? 'confirm' : 'tap');
+  }, true);
   const ME_LOOK = { hat: 'topknot', scarf: '#c8372d' };
   const NET_LOOK = { hat: 'kasa', scarf: '#2d4a7a' };
 
@@ -80,6 +107,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       else if (id === 'battle') stage.setView('battle', $('#stage-box'));
       else stage.setView('backdrop');
     });
+    sound.amb(id === 'battle' ? 1 : id === 'title' ? 0.7 : 0.5);
   }
   function openModal(id) { $('#' + id).hidden = false; }
   function closeModal(id) { $('#' + id).hidden = true; }
@@ -130,6 +158,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       stage.sparks(x, y, 22, { power: 1.1 });
       stage.ring(x, y, { color: '#b08d3c', r1: stage.fh * 0.6, w: 4 });
       stage.text('キィン', x, y - stage.fh * 0.4, { size: 26, rot: -0.1 });
+      sound.play('clash', { gain: 0.3 });
       stage.shake(3, 200);
       stage.hitstop(90);
       await stage.wait(420);
@@ -437,8 +466,9 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
         hud.status('構えた', 'locked');
         stage.showCard(1, 'down');
         buzz(6);
+        sound.play('oppLock', { pan: 0.3 });
       };
-      this.opp.onWaver = (n) => { if (!this.aborted) hud.waver(n); };
+      this.opp.onWaver = (n) => { if (!this.aborted) { hud.waver(n); sound.play('drop', { pan: 0.3 }); } };
     }
     abort() {
       this.aborted = true;
@@ -476,6 +506,8 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
           deathShown = true;
           stage.tween(stage, 'death', 1, 600);
           stage.banner('死闘', { sub: 'ここからダメージ+1', bg: 'rgba(158,42,34,0.92)', dur: 1200 });
+          sound.play('death');
+          sound.amb(1.8, 0.9); // 風が強まる
           buzz([40, 60, 40]);
           await stage.wait(900);
         }
@@ -511,8 +543,16 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
               hud.back(s, true);
               const c = stage.chest(f);
               stage.text('背水', c.x, c.y - stage.fh * 0.9, { size: 26, color: '#c8372d', font: 'brush', dur: 1100, rot: 0 });
+              sound.play('backwater', { delay: 0.28, pan: stage.pan(c.x) }); // 斬られた音が抜けてから
             }
           } else {
+            if (kind === 'gain') {
+              // 増えた気の数だけ、琴が一音ずつ上がる。相手の気は1オクターブ低く鳴る
+              const from = Math.max(0, ev.kiBefore[s] - ev.spent[s]);
+              for (let k = from + 1, i = 0; k <= after.ki[s]; k++, i++) {
+                sound.play(`ki${k}`, { delay: i * 0.08 + (s === 0 ? 0 : 0.05), rate: s === 0 ? 1 : 0.5, gain: s === 0 ? 1 : 0.7, pan: s === 0 ? -0.25 : 0.25 });
+              }
+            }
             hud.ki(s, after.ki[s], kind === 'gain');
             stage.fighters[s].ki = after.ki[s];
           }
@@ -529,6 +569,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
           await stage.wait(700);
           deathShown = false;
           stage.tween(stage, 'death', 0, 500);
+          sound.amb(1);
           if (this.boss) next.p[1].ki = Math.max(next.p[1].ki, 1);
           hud.sync(next);
           const sub = ev.double ? '相討ち　仕切り直し' : ev.roundWinner === 0 ? '相手は気1から（雪辱）' : '雪辱：気1から';
@@ -562,6 +603,8 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
         let left = total;
         let last = performance.now();
         let lastSec = -1;
+        let beatAt = 0;
+        const back = isBackwater(this.st.p[0], CFG);
         clearInterval(this.tick);
         const step = () => {
           const now = performance.now();
@@ -570,7 +613,9 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
           last = now;
           const sec = Math.max(0, Math.ceil(left / 1000));
           stage.timer = { frac: Math.max(0, left / total), sec };
-          if (sec !== lastSec) { lastSec = sec; if (sec <= 3 && sec > 0) buzz(8); }
+          if (sec !== lastSec) { lastSec = sec; if (sec <= 3 && sec > 0) { buzz(8); sound.play('tick', { rate: 1 + (3 - sec) * 0.1 }); } }
+          // 背水のあいだは鼓動が聞こえる。残り時間が少ないと速くなる
+          if (back && !this.paused && left > 0 && now >= beatAt) { beatAt = now + (sec <= 3 ? 640 : 1000); sound.play('heart'); }
           if (left <= 0) this.lock(this.sel === null ? N : this.sel, true);
         };
         step();
@@ -586,6 +631,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       tiles.select(a);
       $('#tiles-hint').textContent = 'もう一度タップで決定（選び直しもできる）';
       buzz(8);
+      sound.play('select'); // どの札でも同じ音（隣の相手に手がばれないように）
     }
     lock(a, timeout = false) {
       if (!this.lockRes) return;
@@ -597,6 +643,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
       else { tiles.lock(a); $('#tiles-hint').textContent = timeout ? '時間切れ：選んでいた札で決定' : '決定。相手の手を待つ…'; }
       stage.showCard(0, 'down');
       buzz(a === N ? [20, 30, 20] : 25);
+      sound.play(a === N ? 'timeout' : 'lock');
       r(a);
     }
     watchNet() {
@@ -686,6 +733,8 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
     }
     openModal('m-result');
     buzz(won ? [40, 40, 40, 40, 160] : [160]);
+    sound.play(won ? 'win' : 'lose');
+    if (unlock) sound.play('unlock', { delay: 1.1 });
   }
 
   function startCpu(i) {
@@ -794,6 +843,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
     renderRelay();
     const o = room.opp;
     const st = room.status;
+    if (st !== room.heard) { if (st === 'paired') sound.play('join'); room.heard = st; }
     const msg = {
       connecting: '中継サーバーに接続しています…',
       waiting: `相手を待っています。2台目で「対戦」→ 番号 ${room.code} を入れて「入る」`,
@@ -875,6 +925,7 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   }
 
   // ---- 起動 ------------------------------------------------------------------
+  setSound(store.d.sound, { boot: true });
   refreshTitle();
   show('title');
   (async () => {
@@ -905,5 +956,5 @@ import { Room, BROKERS, randomId, newRoomCode, digest, commitText, onNetBlocked 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && room) room.wake(); });
   addEventListener('online', () => { if (room) room.wake(); });
   if (document.fonts) document.fonts.ready.then(() => stage.measure());
-  if (params.has('debug')) window.__issen = { stage, store, get battle() { return battle; }, get room() { return room; } };
+  if (params.has('debug')) window.__issen = { stage, store, sound, get battle() { return battle; }, get room() { return room; } };
 }

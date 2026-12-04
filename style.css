@@ -259,6 +259,17 @@ body.invert #app, body.invert #stage { filter: invert(1) contrast(1.15); }
 .field { display: grid; gap: 6px; font-size: 14px; }
 .field input { min-height: 50px; font-size: 18px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 10px; background: #fffaf0; }
 .switch { display: flex; gap: 12px; align-items: center; font-size: 15px; min-height: 44px; }
+/* 音のモード（消音｜普段）。選ばれている方を墨で塗る */
+.mode { display: inline-grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; background: var(--paper2); }
+.mode button { min-width: 60px; min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--ink2); font: 700 15px/1 var(--f-body); letter-spacing: .1em; }
+.mode button.on { background: var(--ink); color: var(--paper2); }
+.mode button:focus-visible { outline: 3px solid var(--shu); outline-offset: -5px; }
+#s-title > .mode { position: absolute; top: 10px; right: 12px; z-index: 2; }
+#s-title > .mode button { min-width: 52px; min-height: 40px; padding: 0 10px; font-size: 14px; }
+.mode-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 12px; }
+.mode-row .mode { justify-self: end; }
+.mode-label { font-size: 15px; }
+.mode-note { grid-column: 1 / -1; font-size: 13px; color: var(--ink3); }
 .switch input { width: 24px; height: 24px; accent-color: var(--shu); flex: none; }
 .stats { font-size: 13.5px; color: var(--ink2); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 10px 12px; border: 1.5px dashed rgba(27, 23, 18, .35); border-radius: 10px; }
 .stats b { text-align: right; font-variant-numeric: tabular-nums; }
@@ -295,7 +306,7 @@ body.invert #app, body.invert #stage { filter: invert(1) contrast(1.15); }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--safe-b) + 24px); z-index: 90; transform: translate(-50%, 20px);
-  padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--paper2); font-size: 14px; max-width: calc(100% - 32px);
+  padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--paper2); font-size: 14px; width: max-content; max-width: calc(100% - 32px);
   opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; text-align: center;
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }

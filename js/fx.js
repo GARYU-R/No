@@ -1,6 +1,8 @@
 // 一閃 — 舞台と演出（canvas）
 // #stage: 背景・剣客・墨の染み / #fx: 札・斬線・飛沫・描き文字・閃光（HUD より手前）
+// 音は演出と同じ瞬間に鳴らす（sound.play）。待ち時間は音のために変えない。
 import { S, P, F, X, N } from './rules.js';
+import { sound } from './sound.js';
 
 const INK = '#17140f';
 const INK2 = '#2f2820';
@@ -392,6 +394,7 @@ export class Stage {
     this.flashA = 0; this.flashC = '#fff'; this.dark = 0;
     this.shakeMag = 0; this.shakeEnd = 0;
     this.lite = false;
+    this.ono = true; // 擬音の文字（ガキィン!! など）を出すか。音が鳴るモードでは出さない
     this.death = 0;
     this.timer = null;
     this.mount = [];
@@ -471,6 +474,9 @@ export class Stage {
     const H = this.fh;
     return { x: this.fighterX(f) + f.dir * H * 0.06, y: this.ground - H * 0.62 };
   }
+
+  // 音の左右（画面の横位置から。振りすぎると聞きづらいので控えめに）
+  pan(x) { return clamp(((x - this.frame.x) / this.frame.w) * 2 - 1, -1, 1) * 0.45; }
 
   // ---- 時間 ----
   wait(ms) { return new Promise((res) => this.waiters.push({ t: this.time + ms, res })); }
@@ -940,7 +946,9 @@ export class Stage {
 
   // ---- 部品 ----
   add(it) { it.t = 0; this.items.push(it); return it; }
+  // 描き文字。筆文字（font: 'brush'）以外は擬音なので、音が鳴るモードでは出さない
   text(text, x, y, o = {}) {
+    if (!this.ono && o.font !== 'brush') return null;
     return this.add({ kind: 'text', text, x, y, size: o.size || 34, color: o.color || INK, stroke: o.stroke === undefined ? PAPER : o.stroke, rot: o.rot ?? rand(-0.16, 0.08), dur: o.dur || 900, from: o.from || 1.7, jit: o.jit ?? 3, rise: o.rise || 0, font: o.font, layer: 'top' });
   }
   stamp(text, x, y, o = {}) {
@@ -999,8 +1007,10 @@ export class Stage {
     for (const s of [0, 1]) if (!this.cards[s] || this.cards[s].state !== 'down') this.showCard(s, 'down');
     this.cards[0].act = a0; this.cards[1].act = a1;
     this.cards[0].power = p0; this.cards[1].power = p1;
+    sound.play('ready');
     await this.wait(260);
     this.showCard(0, 'flip'); this.showCard(1, 'flip');
+    sound.play('flip');
     await this.wait(115);
     for (let s = 0; s < 2; s++) {
       const H = this.fh;
@@ -1008,6 +1018,7 @@ export class Stage {
       this.ink(x, y, 6, { power: 0.6, stain: 0 });
     }
     this.shake(3, 140);
+    sound.play('reveal');
     await this.wait(140);
     this.showCard(0, 'up'); this.showCard(1, 'up');
     await this.wait(380);
@@ -1034,12 +1045,15 @@ export class Stage {
       this.hitstop(70 + dmg * 22);
       this.num(dmg, c.x, c.y - H * 0.3, { size: Math.min(30 + dmg * 5, H * 0.5) });
       if (p >= 2) this.speed(c.x, c.y, { r0: H * 0.5 });
+      // 斬られた音。o.cue で別の音に替えられる（null なら鳴らさない）
+      if (o.cue !== null) sound.play(o.cue || (dmg >= 3 ? 'cut3' : dmg === 2 ? 'cut2' : 'cut1'), { pan: o.pan ?? this.pan(c.x) });
       on('hit', f.side);
       f.hurt = true;
     };
     for (const f of fs) f.charging = false;
 
     // 構え
+    if (A[0] !== N || A[1] !== N) sound.play('step');
     await Promise.all([this.pose(L, STANCE[A[0]], 150), this.pose(R, STANCE[A[1]], 150)]);
     for (let s = 0; s < 2; s++) if (A[s] === F) fs[s].charging = true;
     await this.wait(90);
@@ -1049,6 +1063,7 @@ export class Stage {
     const loser = winner ? fs[1 - winner.side] : null;
 
     if (K === 'trade') {
+      sound.play('dash');
       await Promise.all([
         this.moveTo(L, offAt(L, mid - H * 0.2), 130, E.in), this.moveTo(R, offAt(R, mid + H * 0.2), 130, E.in),
         this.pose(L, 'clash', 130), this.pose(R, 'clash', 130),
@@ -1057,21 +1072,25 @@ export class Stage {
       this.sparks(mid, y, 26, { power: 1.3 });
       this.ring(mid, y, { color: KIN, r1: H * 0.7, w: 5 });
       this.text('ガキィン!!', mid, y - H * 0.45, { size: 40, color: INK, rot: -0.08 });
+      sound.play('clash');
       this.flash('#fff8e0', 0.35);
       this.shake(7, 300); this.hitstop(120);
       await this.wait(60);
-      hitFx(L, ev.dmg[0]); hitFx(R, ev.dmg[1]);
+      hitFx(L, ev.dmg[0], { pan: 0 }); hitFx(R, ev.dmg[1], { cue: null }); // 斬られる音は二人で一つ
       await Promise.all([this.pose(L, 'hit', 120), this.pose(R, 'hit', 120), this.moveTo(L, -0.04, 200), this.moveTo(R, 0.04, 200)]);
     } else if (K === 'parry') {
       const att = A[0] === S ? L : R, def = fs[1 - att.side];
       const front = this.homeX(def.side) - def.dir * H * 0.38;
+      sound.play('dash', { pan: this.pan(this.fighterX(att)) });
       await Promise.all([this.moveTo(att, offAt(att, front), 120, E.in), this.pose(att, 'strike', 120)]);
       const y = this.ground - H * 0.8;
       const cx = this.homeX(def.side) - def.dir * H * 0.12;
       this.sparks(cx, y, 22, { power: 1.1, color: '#fff6d8' });
       this.text('キンッ!', cx, y - H * 0.2, { size: 34, color: AI, rot: 0.1, dur: 520 });
+      sound.play('parry', { pan: this.pan(cx) });
       this.shake(4, 160); this.hitstop(90);
       await this.wait(110);
+      sound.play('swing', { pan: this.pan(cx) });
       await this.pose(def, 'strike', 80, E.in);
       const c = this.chest(att);
       this.slash(c.x - att.dir * H * 0.35, c.y - H * 0.35, c.x + att.dir * H * 0.3, c.y + H * 0.25, { w: H * 0.16, color: INK, core: '#fff6ea' });
@@ -1083,26 +1102,35 @@ export class Stage {
     } else if (K === 'counter' || K === 'punish') {
       const str = A[0] === S ? L : R, tgt = fs[1 - str.side];
       if (K === 'punish') this.text('隙!', this.chest(tgt).x, this.chest(tgt).y - H * 0.6, { size: 30, color: INK, font: 'brush', rot: 0 });
+      // 溜めはじめた気のうなりが、斬られた瞬間に途切れる
+      const hum = K === 'counter' ? sound.play('charge1', { pan: this.pan(this.fighterX(tgt)), gain: 0.8 }) : null;
       await this.wait(K === 'counter' ? 140 : 80);
       const front = this.homeX(tgt.side) - tgt.dir * H * 0.34;
+      sound.play('dash', { pan: this.pan(this.fighterX(str)) });
       await Promise.all([this.moveTo(str, offAt(str, front), 110, E.in), this.pose(str, 'strike', 110)]);
       const c = this.chest(tgt);
+      if (hum) hum.stop(0.03);
       this.slash(c.x - tgt.dir * H * 0.4, c.y - H * 0.4, c.x + tgt.dir * H * 0.35, c.y + H * 0.3, { w: H * 0.2, color: SHU, core: '#fff6ea' });
       tgt.charging = false;
       this.flash('#ffd9cc', 0.55);
       this.text('ズバァッ!!', c.x, c.y - H * 0.8, { size: 46, color: SHU, rot: -0.14 });
       this.stamp('会心', c.x + tgt.dir * H * 0.05, c.y + H * 0.1, { size: 30 });
-      hitFx(tgt, ev.dmg[tgt.side], { red: true });
+      hitFx(tgt, ev.dmg[tgt.side], { red: true, cue: 'crit' });
       await Promise.all([this.pose(tgt, 'hit', 110), this.moveTo(tgt, tgt.side === 0 ? -0.06 : 0.06, 260)]);
     } else if (K === 'interrupt') {
       const str = A[0] === S ? L : R, xer = fs[1 - str.side];
       xer.glint = 1; xer.shine = false;
       this.orbs(xer, 10, true);
       this.text('来る…!', this.chest(xer).x, this.chest(xer).y - H * 0.7, { size: 22, color: INK, font: 'brush', rot: 0, jit: 0, dur: 600 });
+      // 閃の溜めが高まりきる前に、斬って砕く
+      const rise = sound.play('xCharge', { pan: this.pan(this.fighterX(xer)), rate: 0.8 });
       await this.wait(240);
       const front = this.homeX(xer.side) - xer.dir * H * 0.32;
+      sound.play('dash', { pan: this.pan(this.fighterX(str)) });
       await Promise.all([this.moveTo(str, offAt(str, front), 95, E.in), this.pose(str, 'strike', 95)]);
       const c = this.chest(xer);
+      if (rise) rise.stop(0.02);
+      sound.play('mikiri', { pan: this.pan(c.x) });
       this.slowmo(0.3, 520);
       this.slash(c.x - xer.dir * H * 0.45, c.y + H * 0.25, c.x + xer.dir * H * 0.4, c.y - H * 0.4, { w: H * 0.2, color: INK, core: '#fff6ea' });
       this.shards(c.x, c.y, 18, SHU);
@@ -1119,10 +1147,13 @@ export class Stage {
       const dmg = ev.dmg[tgt.side];
       xer.glint = 1;
       this.orbs(xer, 8 + spent * 3, true);
+      sound.play('xCharge', { pan: this.pan(this.fighterX(xer)), gain: 0.8 + spent * 0.08, rate: 1.06 - spent * 0.03 });
       await this.wait(230);
       if (spent > 0) on('lose', xer.side);
-      // 暗転 → 一閃
+      // 暗転 → 一閃。音もいったん全部消して、吸い込まれるような一瞬を作る
       this.dark = 0.8;
+      sound.hush();
+      sound.play('xDark');
       await this.wait(110);
       const c = this.chest(tgt);
       const beyond = this.homeX(tgt.side) - tgt.dir * H * 0.55;
@@ -1131,6 +1162,8 @@ export class Stage {
       xer.vel = 2;
       await this.pose(xer, 'finish', 1);
       this.dark = 0;
+      sound.unhush();
+      sound.play('xDraw'); // 抜き打ちの「シャキィン」。このあとの静けさに刃鳴りだけが残る
       this.line(this.frame.x - 20, c.y - H * 0.05, this.frame.x + this.frame.w + 20, c.y + H * 0.02, { w: 5 + spent * 1.6, color: '#fff', dur: 520 });
       this.slash(startX, this.ground - H * 0.55, beyond, this.ground - H * 0.62, { w: H * 0.12, color: INK, dur: 420 });
       this.invert(spent >= 5 ? 160 : 90);
@@ -1138,7 +1171,9 @@ export class Stage {
       this.text('……', mid, this.frame.y + this.frame.h * 0.25, { size: 30, color: INK, font: 'brush', rot: 0, jit: 0, dur: 520, from: 1, stroke: null });
       await this.wait(spent >= 5 ? 520 : 380);
       // 遅れて斬れる
-      if (K === 'guardbreak') this.shards(c.x, c.y - H * 0.1, 14, '#e8e2d2');
+      if (K === 'guardbreak') { this.shards(c.x, c.y - H * 0.1, 14, '#e8e2d2'); sound.play('guardCrack', { pan: this.pan(c.x) }); }
+      sound.play(dmg >= 6 ? 'xhit3' : dmg >= 4 ? 'xhit2' : 'xhit1', { pan: this.pan(c.x) * 0.5 });
+      if (spent >= 5) sound.play('issen');
       tgt.charging = false;
       this.flash(spent >= 5 ? '#fff' : '#ffe6dc', spent >= 5 ? 0.9 : 0.6);
       this.ring(c.x, c.y, { color: SHU, r1: H * (0.8 + spent * 0.15), w: 8 + spent });
@@ -1147,19 +1182,22 @@ export class Stage {
       this.text(word, mid, this.frame.y + this.frame.h * 0.22, { size: Math.min(this.frame.w / (word.length * 0.62), 40 + dmg * 3), color: SHU, rot: -0.07, dur: 1100 });
       if (spent >= 5) this.stamp('一閃', mid, this.ground - H * 0.32, { size: 48, color: INK, dur: 1500 });
       else this.stamp(K === 'guardbreak' ? '崩し' : '閃', c.x, c.y + H * 0.12, { size: 30 });
-      hitFx(tgt, dmg, { red: true });
+      hitFx(tgt, dmg, { red: true, cue: null });
       if (spent >= 3) this.slowmo(0.35, 400);
       xer.glint = 0; xer.vel = 0;
       await Promise.all([this.pose(tgt, 'hit', 120), this.moveTo(tgt, tgt.side === 0 ? -0.07 : 0.07, 300)]);
       await this.wait(120);
       this.slash(this.fighterX(xer), this.ground - H * 0.5, this.homeX(xer.side), this.ground - H * 0.5, { w: H * 0.06, color: 'rgba(23,20,15,0.5)', dur: 260 });
       xer.off = 0;
+      if (!ev.roundEnd) sound.play('sheath', { pan: this.pan(this.homeX(xer.side)) }); // 納刀の「チン」
       await this.pose(xer, 'idle', 1);
     } else if (K === 'xclash' || K === 'xeven') {
       L.glint = 1; R.glint = 1;
       this.orbs(L, 8, true); this.orbs(R, 8, true);
+      sound.play('xCharge', { gain: 1.1 });
       await this.wait(220);
       on('lose', 0); on('lose', 1);
+      sound.play('dash');
       await Promise.all([
         this.moveTo(L, offAt(L, mid - H * 0.18), 110, E.in), this.moveTo(R, offAt(R, mid + H * 0.18), 110, E.in),
         this.pose(L, 'strike', 110), this.pose(R, 'strike', 110),
@@ -1171,12 +1209,13 @@ export class Stage {
       this.sparks(mid, y, 40, { power: 1.6 });
       this.speed(mid, y, { r0: H * 0.35 });
       this.text('ドォォン!!', mid, y - H * 0.85, { size: 46, color: INK, rot: -0.05 });
+      sound.play('xClash');
       this.shake(12, 420); this.hitstop(160);
       L.glint = 0; R.glint = 0;
       await this.wait(60);
       if (K === 'xeven') {
         this.stamp('相殺', mid, y + H * 0.25, { size: 28, color: INK });
-        hitFx(L, ev.dmg[0]); hitFx(R, ev.dmg[1]);
+        hitFx(L, ev.dmg[0], { pan: 0 }); hitFx(R, ev.dmg[1], { cue: null });
         await Promise.all([this.pose(L, 'hit', 120), this.pose(R, 'hit', 120), this.moveTo(L, -0.07, 300), this.moveTo(R, 0.07, 300)]);
       } else {
         this.stamp('押し勝ち', this.chest(winner).x, this.ground - H * 0.22, { size: 24 });
@@ -1190,6 +1229,7 @@ export class Stage {
         this.orbs(f, 8 + ev.gain[f.side] * 4, true);
         this.ring(c.x, this.ground - H * 0.4, { color: ev.gain[f.side] >= 2 ? SHU : INK, r0: H * 0.6, r1: H * 0.15, w: 4, dur: 380 });
         this.text(ev.gain[f.side] >= 2 ? 'ゴゴゴゴ…!' : 'ゴゴゴ…', c.x, c.y - H * 0.7, { size: ev.gain[f.side] >= 2 ? 30 : 24, color: ev.gain[f.side] >= 2 ? SHU : INK2, rot: 0.04, jit: 2, dur: 800 });
+        sound.play(ev.gain[f.side] >= 2 ? 'charge2' : 'charge1', { pan: who.length > 1 ? 0 : this.pan(c.x) });
       }
       await this.wait(240);
       for (const f of who) on('gain', f.side);
@@ -1198,6 +1238,7 @@ export class Stage {
       // にらみ合い・何もなし
       for (let i = 0; i < 6; i++) this.petals.push({ x: this.frame.x - 10, y: this.frame.y + rand(0, this.frame.h * 0.8), vx: rand(2.5, 4), vy: rand(-0.2, 0.3), rot: rand(0, 6), vr: rand(-0.1, 0.1), s: rand(3, 6), c: SHU });
       this.text('……', mid, this.ground - H * 1.05, { size: 34, color: INK, font: 'brush', rot: 0, jit: 0, from: 1, dur: 900 });
+      sound.play('wind');
       await this.wait(560);
     }
     for (const f of fs) f.charging = false;
@@ -1209,6 +1250,7 @@ export class Stage {
         const c = this.chest(winner);
         this.stamp(`${NUMK[Math.min(10, n)] || n}連`, c.x, c.y - H * 0.95, { size: 18 + Math.min(n, 6) * 4, color: winner.side === 0 ? SHU : AI, dur: 1000 });
         if (n >= 3) this.flash(winner.side === 0 ? '#ffd9cc' : '#d9e2f2', 0.25);
+        sound.play('streak', { rate: 2 ** (Math.min(n - 2, 5) / 6), pan: this.pan(c.x) }); // 続くほど高くなる
       }
     }
 
@@ -1228,6 +1270,9 @@ export class Stage {
     this.hitstop(240);
     this.slowmo(0.22, 1500);
     this.flash('#fff', 0.7);
+    // スローの間は音をこもらせ、「一本」の印と同時に晴らす
+    sound.play('ko');
+    sound.muffle();
     for (const f of dead) {
       const c = this.chest(f);
       this.ink(c.x, c.y, 40, { power: 1.3, size: 1.4, stain: 0.8 });
@@ -1240,6 +1285,8 @@ export class Stage {
     const mid = this.frame.x + this.frame.w / 2;
     const y = this.frame.y + this.frame.h * 0.36;
     this.shake(10, 500);
+    sound.clear();
+    sound.play(ev.double ? 'ippon' : ev.roundWinner === 0 ? 'ipponWin' : 'ipponLose');
     if (ev.double) this.stamp('相討ち', mid, y, { size: 44, color: INK, dur: 1700, rot: -0.08 });
     else this.stamp('一本', mid, y, { size: 56, color: SHU, dur: 1700, rot: -0.1 });
     await this.wait(380);
@@ -1260,10 +1307,14 @@ export class Stage {
     this.tween(this.fighters[0], 'alpha', 1, 300);
     this.tween(this.fighters[1], 'alpha', 1, 300);
     this.banner(name, { sub: o.sub, dur: 1100 });
+    sound.play('banner');
+    // 拍子木が詰まっていって「始め!」。待ち時間はそのままに、音だけ先に予約しておく
+    [0.5, 0.66, 0.78, 0.87, 0.94].forEach((t, i) => sound.play('clack', { delay: t, gain: 0.45 + i * 0.12 }));
     await this.wait(1000);
     const fr = this.frame;
     this.text('始め!', fr.x + fr.w / 2, fr.y + fr.h * 0.42, { size: Math.min(58, fr.w * 0.15), color: SHU, font: 'brush', rot: -0.06, dur: 700, jit: 0 });
     this.shake(4, 160);
+    sound.play('hajime');
     await this.wait(420);
   }
 
@@ -1277,6 +1328,7 @@ export class Stage {
     this.timer = null;
     this.scale = 1; this.slowUntil = 0; this.stopUntil = 0;
     this.resetFighters();
+    sound.stopAll();
   }
 
   clearStains() { this.s.setTransform(1, 0, 0, 1, 0, 0); this.s.clearRect(0, 0, this.stain.width, this.stain.height); }
