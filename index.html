@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="天地決戦">
+  <meta name="theme-color" content="#05070f">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="MacBook（地上・戦車）と iPhone（空・UFO）で対戦するブラウザゲーム。音なしで遊べます。">
+  <title>天地決戦 SKY vs GROUND</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305070f'/%3E%3Cellipse cx='32' cy='20' rx='20' ry='6' fill='%23ff4fd8'/%3E%3Cpath d='M24 18a8 7 0 0 1 16 0z' fill='%23ffa6ef'/%3E%3Crect x='18' y='44' width='28' height='9' rx='3' fill='%2336e2ff'/%3E%3Crect x='30' y='34' width='4' height='11' fill='%23a8f4ff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="safe-probe" aria-hidden="true"></div>
+
+  <main id="screens">
+    <!-- ============================== Mac: host lobby ============================== -->
+    <section id="screen-host" class="screen" hidden>
+      <header class="brand">
+        <h1>天地決戦</h1>
+        <p class="sub">SKY <span>vs</span> GROUND</p>
+        <p class="tag"><span class="sky">iPhone ＝ 空（UFO）</span><span class="x">×</span><span class="ground">MacBook ＝ 地上（戦車）</span></p>
+      </header>
+
+      <div class="grid">
+        <section class="panel join-panel">
+          <h2>iPhone で参加</h2>
+          <div class="qr-wrap"><canvas id="qr" width="240" height="240" aria-label="参加用QRコード"></canvas></div>
+          <p class="hint">iPhone のカメラで QR コードを読み取るだけ</p>
+          <div class="code-row">部屋コード <strong id="room-code">-----</strong></div>
+          <p class="url" id="join-url"></p>
+          <p class="url" id="lan-list" hidden></p>
+          <p class="status" id="host-status" data-kind="wait"><span class="dot"></span><span class="txt">準備中…</span></p>
+          <p class="mode" id="mode-label"></p>
+        </section>
+
+        <section class="panel settings-panel">
+          <h2>対戦設定</h2>
+          <div class="setting"><span class="label">勝負</span><div class="seg" data-key="bestOf"></div></div>
+          <div class="setting"><span class="label">1 ラウンド</span><div class="seg" data-key="roundTime"></div></div>
+          <div class="setting"><span class="label">空の HP</span><div class="seg" data-key="skyHp"></div></div>
+          <div class="setting"><span class="label">地上の HP</span><div class="seg" data-key="groundHp"></div></div>
+          <p class="small">HP の倍率はハンデ用です（実力差があるときに）。</p>
+          <button id="btn-start" class="primary" type="button" disabled>iPhone の参加を待っています</button>
+          <div class="row">
+            <button id="btn-practice" class="ghost" type="button">CPU と練習</button>
+            <button id="btn-demo" class="ghost" type="button">デモを見る</button>
+          </div>
+        </section>
+
+        <section class="panel howto">
+          <h2>遊び方</h2>
+          <div class="cols">
+            <div>
+              <h3 class="ground">地上（Mac）</h3>
+              <dl class="keys">
+                <dt>← →</dt><dd>移動</dd>
+                <dt>↑</dt><dd>ジャンプ</dd>
+                <dt>Space</dt><dd>射撃。長押しで溜めて離すとチャージ砲</dd>
+                <dt>↓</dt><dd>シールド。発動直後にボムを受けると跳ね返す</dd>
+              </dl>
+              <p class="small">撃ちすぎるとオーバーヒート。WASD・J・K でも操作できます。</p>
+            </div>
+            <div>
+              <h3 class="sky">空（iPhone）</h3>
+              <dl class="keys">
+                <dt>タップ</dt><dd>方向転換（UFO は自動で左右に動く）</dd>
+                <dt>長押し</dt><dd>離すと攻撃。長く押すほど強い<br>Lv1 ボム → Lv2 拡散 → Lv3 レーザー</dd>
+              </dl>
+              <p class="small">攻撃にはエネルギーを使います。チャージ中は遅く、レーザー中は止まるので狙われやすい。</p>
+            </div>
+          </div>
+          <ul class="rules">
+            <li>相手の HP を 0 にするか、時間切れで HP の割合が多い方がラウンドの勝ち。</li>
+            <li>ラウンド前にカードを 1 枚選ぶ（お互い見えない）。各カードは 1 試合 1 回まで。</li>
+            <li>残り 1/3 で <b>OVERDRIVE</b>：速度・回復・ダメージが上がる。</li>
+            <li>補給物資：戦車が拾うと回復＋連射アップ、UFO が壊すと回復＋エネルギー。</li>
+          </ul>
+        </section>
+      </div>
+      <footer class="foot">音は使いません。合図はすべて画面に表示されます。　つながらない場合は README の「ローカル版」をどうぞ。</footer>
+    </section>
+
+    <!-- ============================== iPhone: guest lobby ============================== -->
+    <section id="screen-guest" class="screen" hidden>
+      <header class="brand small">
+        <h1>天地決戦</h1>
+        <p class="sub">SKY <span>vs</span> GROUND</p>
+      </header>
+      <p class="status" id="guest-status" data-kind="wait"><span class="dot"></span><span class="txt">Mac に接続しています…</span></p>
+      <p class="small center">部屋コード <strong id="guest-code"></strong></p>
+      <div class="role-card">
+        <div class="role-title">あなたは <strong>空（UFO）</strong></div>
+        <div class="op"><div class="op-key">タップ</div><div>方向転換<br><small>UFO は自動で左右に動きます</small></div></div>
+        <div class="op"><div class="op-key">長押し<br>→ 離す</div><div>チャージ攻撃<br><small>長いほど強い：Lv1 ボム → Lv2 拡散 → Lv3 レーザー</small></div></div>
+        <p class="small">画面のどこを触っても OK。戦車の HP を 0 にするか、時間切れで HP の割合が多ければ勝ち。</p>
+      </div>
+      <p id="guest-settings" class="small center"></p>
+      <button id="btn-ready" class="big-ready" type="button" disabled>接続を待っています…</button>
+    </section>
+
+    <!-- ============================== phone without a code ============================== -->
+    <section id="screen-join" class="screen" hidden>
+      <header class="brand small">
+        <h1>天地決戦</h1>
+        <p class="sub">SKY <span>vs</span> GROUND</p>
+      </header>
+      <section class="panel">
+        <h2>iPhone で参加</h2>
+        <p>Mac で同じページを開き、表示された QR コードを iPhone のカメラで読み取ってください。部屋コードを入力しても参加できます。</p>
+        <form id="join-form" class="join-form" autocomplete="off">
+          <input id="join-code" inputmode="text" maxlength="5" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" aria-label="部屋コード">
+          <button class="primary" type="submit">参加</button>
+        </form>
+      </section>
+      <button id="btn-practice-sky" class="ghost wide" type="button">CPU と練習（iPhone だけで遊ぶ）</button>
+      <p class="center"><a class="link" href="?host">このデバイスを Mac 側（ホスト）にする</a></p>
+    </section>
+  </main>
+
+  <div id="game-layer">
+    <canvas id="game"></canvas>
+    <button id="btn-exit" type="button" hidden aria-label="メニューに戻る">×</button>
+  </div>
+
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
