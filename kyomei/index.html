@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ユラと真夜中の共鳴</title>
+<meta name="claude:search" content="ユラと真夜中の共鳴は、ブラウザで遊ぶ短編の恋愛シミュレーション×ターン制バトルRPG。7日間、街を歩いてヒロインたちと会話し、夜は光の大きさと音の高さを合わせる共鳴バトルで「ずれ者」を鎮める。黒と赤を基調にしたビジュアルノベル風の画面で、音楽と効果音はすべてその場で生成される。A Japanese visual novel and rhythm-flavored turn-based battle game.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="bg"></div>
+  <div id="sprite"></div>
+  <div id="vn" class="hide">
+    <div id="daybadge"></div>
+    <div id="vbar">
+      <button data-a="auto">AUTO</button><button data-a="skip">SKIP</button><button data-a="log">LOG</button>
+      <button data-a="save">SAVE</button><button data-a="load">LOAD</button><button data-a="cfg">設定</button>
+    </div>
+    <div id="choices"></div>
+    <div id="tbox"><div id="tname"></div><div id="ttext"></div><div id="tnext">▼</div></div>
+  </div>
+  <div id="map" class="scr hide"></div>
+  <div id="battle" class="scr hide">
+    <div class="stage" id="bstage">
+      <div class="bbg" id="bbg"></div><div class="bpulse" id="bpulse"></div>
+      <div class="benemy" id="benemy"></div>
+      <div class="bpartner" id="bpartner"></div>
+      <canvas id="bfx"></canvas>
+      <div class="ehud" id="ehud"></div>
+      <div class="phud" id="phud"></div>
+      <div class="bcombo" id="bcombo"></div>
+      <div class="bbanner" id="bbanner"></div>
+      <div class="bflash" id="bflash"></div>
+      <div class="cutin hide" id="bcutin"></div>
+      <div class="bres hide" id="bres"></div>
+    </div>
+    <div class="panel" id="bpanel">
+      <div class="bhint" id="bhint"></div>
+      <div class="prow">
+        <div class="prev"><canvas id="bprev" width="260" height="170"></canvas><div id="bfore"></div></div>
+        <div class="sel">
+          <div class="srow" id="rowL"></div>
+          <div class="slink" id="slink"><i></i><i></i><i></i></div>
+          <div class="srow" id="rowP"></div>
+        </div>
+        <div class="tcol">
+          <div class="techs" id="btechs"></div>
+          <div class="tdesc" id="btdesc"></div>
+        </div>
+        <button id="bgo"><b>放つ</b><span>SPACE</span></button>
+      </div>
+    </div>
+  </div>
+  <div id="title" class="scr hide"></div>
+  <div id="endscr" class="scr hide"></div>
+  <div id="flash"></div>
+  <div id="modal" class="hide"></div>
+  <div id="toast"></div>
+  <div id="loading" class="scr">
+    <div class="ldlogo">MIDNIGHT<br>RESONANCE</div>
+    <div class="ldbar"><i id="ldfill"></i></div>
+    <div class="ldtxt" id="ldtxt">TUNING…</div>
+  </div>
+</div>
+<script src="js/audio.js"></script>
+<script src="js/art.js"></script>
+<script src="js/story.js"></script>
+<script src="js/battle.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
