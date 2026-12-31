@@ -24,7 +24,7 @@ const Art = (() => {
 <ellipse cx="${lk}" cy="2" rx="${13 * pup}" ry="${17 * pup}" fill="url(#ir${c.k})"/><ellipse cx="${lk}" cy="4" rx="${6 * pup}" ry="${9 * pup}" fill="#16040a"/>
 <ellipse cx="${lk}" cy="13" rx="9" ry="5" fill="${c.eye[0]}" opacity=".75"/>
 <circle cx="${lk - 5}" cy="-7" r="5.2" fill="#fff"/><circle cx="${lk + 6}" cy="8" r="2.6" fill="#fff"/><circle class="tw" cx="${lk + 3}" cy="-12" r="1.7" fill="#fff"/>
-<rect x="-20" y="${-h - 3}" width="40" height="${lid * 2 * h + 3}" fill="${c.skin}"/>
+<rect x="-20" y="${-h}" width="40" height="${lid * 2 * h + 9}" fill="rgba(50,5,25,.22)"/><rect x="-20" y="${-h - 3}" width="40" height="${lid * 2 * h + 3}" fill="${c.skin}"/>
 ${x.e === 'narrow' ? `<rect x="-20" y="${h - 7}" width="40" height="10" fill="${c.skin}"/>` : ''}</g>
 <path d="M-19,${ty + 11} Q-9,${ty - 3} 2,${ty - 1} Q12,${ty - 1} 19,${ty + 9}" fill="none" stroke="#1a0a10" stroke-width="${c.lash ? 5.5 : 4.5}" stroke-linecap="round"/>
 <path d="M${flip * 17},${ty + 6} l${flip * 6},-5" stroke="#1a0a10" stroke-width="3" stroke-linecap="round"/>
@@ -66,9 +66,9 @@ ${c.lash ? `<path d="M${flip * 13},${ty + 2} l${flip * 5},-7" stroke="#1a0a10" s
 <path d="M122,264 L150,334 L178,264" fill="none" stroke="#e10620" stroke-width="11" stroke-linejoin="round"/>
 <path d="M108,274 L96,520 M192,274 L204,520" stroke="#e10620" stroke-width="4" fill="none"/>
 <rect x="92" y="416" width="116" height="46" fill="#e10620"/><path d="M92,438 H208" stroke="#ffd24a" stroke-width="4"/>
-${furBoth(13, '#f8f4f6', '#d8ccd4')}
 <g transform="translate(150,356)"><ellipse cx="-22" cy="-4" rx="22" ry="12" fill="#e10620" transform="rotate(-18)"/><ellipse cx="22" cy="-4" rx="22" ry="12" fill="#e10620" transform="rotate(18)"/><circle r="9" fill="#a30018"/>
 <path d="M-4,8 L-12,44 M4,8 L12,44" stroke="#e10620" stroke-width="5"/><circle cx="-12" cy="50" r="7" fill="#ffd24a"/><circle cx="12" cy="50" r="7" fill="#ffd24a"/></g>`,
+      fur: furBoth(13, '#f8f4f6', '#d8ccd4'), gloss: '#fff',
       front: `<path d="M86,166 Q82,90 150,84 Q218,90 214,166 Q208,134 197,162 Q190,122 173,158 Q162,120 149,158 Q138,120 125,160 Q114,126 103,162 Q95,136 86,166Z" fill="#f8f6f9"/>
 <g class="sway2"><path d="M88,150 Q74,220 90,276 Q100,220 101,160Z" fill="#efeaf0"/><path d="M212,150 Q226,220 210,276 Q200,220 199,160Z" fill="#efeaf0"/></g>
 <path d="M150,86 Q138,56 164,48 Q152,66 159,86Z" fill="#f8f6f9"/>`,
@@ -80,9 +80,9 @@ ${furBoth(13, '#f8f4f6', '#d8ccd4')}
       back: `<g class="sway"><path d="M78,165 Q66,60 150,56 Q234,60 222,165 Q248,230 228,290 Q252,350 226,410 Q238,460 210,492 Q214,430 200,380 L196,230 L104,230 L100,380 Q86,430 90,492 Q62,460 74,410 Q48,350 72,290 Q52,230 78,165Z" fill="url(#hr)"/></g>`,
       body: `<path d="M48,520 L62,324 Q84,274 138,264 L162,264 Q216,274 238,324 L252,520Z" fill="url(#leo)"/>
 <path d="M126,264 L150,352 L174,264Z" fill="#f2c8a0"/><path d="M126,264 L150,352 L174,264" fill="none" stroke="#2a0a14" stroke-width="3"/>
-${furBoth(17, '#ffe3ee', '#ffb0cc')}
 <path d="M132,276 Q150,312 168,276" fill="none" stroke="#ffd24a" stroke-width="3.5" stroke-dasharray="4 2.5"/><path class="tw" d="M150,300 l4,9 l-4,9 l-4,-9Z" fill="#fff"/>
 <path d="M70,440 H230" stroke="#111" stroke-width="16"/><path d="M96,448 q26,34 52,6" fill="none" stroke="#ffd24a" stroke-width="3" stroke-dasharray="5 3"/><rect x="138" y="431" width="24" height="18" fill="none" stroke="#ffd24a" stroke-width="4"/>`,
+      fur: furBoth(17, '#ffe3ee', '#ffb0cc'), gloss: '#fffbe0',
       front: `<path d="M86,168 Q80,88 150,84 Q220,88 214,168 Q208,122 172,106 Q132,112 110,150 Q98,164 86,168Z" fill="#fff0a0"/>
 <g class="sway2"><path d="M88,150 Q66,230 92,310 Q84,240 101,170Z" fill="#ffe27a"/><path d="M212,150 Q236,230 208,310 Q216,240 199,170Z" fill="#ffe27a"/></g>`,
       acc: `<circle cx="86" cy="226" r="15" fill="none" stroke="#ffd24a" stroke-width="3.5"/><circle cx="214" cy="226" r="15" fill="none" stroke="#ffd24a" stroke-width="3.5"/><path class="tw" d="M196,96 l3,8 l8,3 l-8,3 l-3,8 l-3,-8 l-8,-3 l8,-3Z" fill="#fff"/>`
@@ -92,10 +92,10 @@ ${furBoth(17, '#ffe3ee', '#ffb0cc')}
       back: `<path d="M78,170 Q70,60 150,58 Q230,60 222,170 L228,252 Q200,266 190,242 L110,242 Q100,266 72,252Z" fill="#15161c"/>`,
       body: `<path d="M44,520 L58,326 Q82,274 138,264 L162,264 Q218,274 242,326 L256,520Z" fill="#0c0c10"/>
 <path d="M118,268 L150,380 L182,268Z" fill="url(#zeb)"/><path d="M130,264 L150,316 L170,264Z" fill="#f7e8e4"/>
-${furBoth(20, '#2c2c36', '#4a4a58')}
 <rect x="137" y="248" width="26" height="9" fill="#0c0c10"/><circle cx="150" cy="260" r="5" fill="none" stroke="#d0d0d8" stroke-width="2.5"/>
 <path d="M110,330 Q150,372 190,330" fill="none" stroke="#d0d0d8" stroke-width="3.5" stroke-dasharray="6 3"/><path d="M104,350 Q150,410 196,350" fill="none" stroke="#9a9aa6" stroke-width="3" stroke-dasharray="6 3"/>
 <path d="M80,400 L96,520 M220,400 L204,520" stroke="#e10620" stroke-width="5"/><rect x="84" y="452" width="20" height="12" fill="#d0d0d8"/>`,
+      fur: furBoth(20, '#2c2c36', '#4a4a58'), gloss: '#8a8fa8',
       front: `<path d="M84,166 Q80,88 150,84 Q220,88 216,166 Q150,152 84,166Z" fill="#1c1d25"/>
 <path d="M84,150 L79,252 Q94,260 101,246 L101,160Z" fill="#15161c"/><path d="M216,150 L221,252 Q206,260 199,246 L199,160Z" fill="#15161c"/>
 <g class="sway2"><path d="M84,188 L80,252 Q88,257 93,251 L93,188Z" fill="#e10620"/><path d="M216,188 L220,252 Q212,257 207,251 L207,188Z" fill="#e10620"/></g>`,
@@ -110,26 +110,67 @@ ${furBoth(20, '#2c2c36', '#4a4a58')}
 <g stroke="#d8cad0" stroke-width="2" opacity=".7"><path d="M90,340 V520 M112,326 V520 M134,318 V520 M156,316 V520 M178,322 V520 M200,334 V520 M222,350 V520"/></g>
 <path d="M116,268 L106,322 M184,268 L194,322" stroke="#e10620" stroke-width="6"/><rect x="100" y="296" width="14" height="9" fill="#d0d0d8"/>
 <path d="M60,470 H240" stroke="#111" stroke-width="12"/><path d="M190,470 l10,50" stroke="#111" stroke-width="9"/><rect x="186" y="464" width="16" height="12" fill="#d0d0d8"/>`,
+      fur: '', gloss: '#9a86d8',
       front: `<path d="M84,172 Q80,86 150,82 Q220,86 216,172 Q212,150 204,168 Q196,142 186,166 Q150,150 120,168 Q110,150 104,174 Q96,152 84,172Z" fill="#33264f"/>
 <g class="sway2"><path d="M86,150 Q76,262 92,346 Q100,262 101,165Z" fill="#2c2046"/><path d="M214,150 Q224,262 208,346 Q200,262 199,165Z" fill="#2c2046"/></g>`,
       acc: `<g fill="rgba(255,255,255,.08)" stroke="#e10620" stroke-width="3.2"><circle cx="121" cy="186" r="23"/><circle cx="179" cy="186" r="23"/></g><path d="M144,184 Q150,180 156,184" fill="none" stroke="#e10620" stroke-width="3"/>`
     }
   };
 
+  const OL = '#2a0f18';
+  const limb = (d, w, col, ol) => `<path d="${d}" fill="none" stroke="${ol || OL}" stroke-width="${w + 4.5}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  function hand(x, y, skin, type, r) {
+    r = r || 12; let f = '';
+    const fing = d => `<path d="${d}" stroke="${OL}" stroke-width="11" stroke-linecap="round" fill="none"/><path d="${d}" stroke="${skin}" stroke-width="7.5" stroke-linecap="round" fill="none"/>`;
+    if (type === 'peace') f = fing(`M${x - 4},${y - 6} l-6,-22 M${x + 5},${y - 6} l8,-21`);
+    if (type === 'open') f = fing(`M${x - 8},${y - 4} l-5,-15 M${x - 2},${y - 7} l-1,-18 M${x + 5},${y - 6} l4,-17 M${x + 10},${y - 1} l9,-11`);
+    if (type === 'point') f = fing(`M${x - 3},${y - 5} l-12,-18`);
+    return `${f}<circle cx="${x}" cy="${y}" r="${r}" fill="${skin}" stroke="${OL}" stroke-width="2"/>${type === 'fist' ? `<path d="M${x - 6},${y - 2} h12 M${x - 5},${y + 3} h10" stroke="${OL}" stroke-width="1.5" opacity=".5"/>` : ''}`;
+  }
+  const ARMS = {
+    y(ex, sk) {
+      const sl = `<path d="M64,316 Q34,380 28,452 Q62,480 96,458 Q98,380 100,326Z" fill="#17131a" stroke="${OL}" stroke-width="2"/><ellipse cx="62" cy="460" rx="31" ry="9" fill="#e10620" stroke="${OL}" stroke-width="2"/>${hand(62, 466, sk, '', 9)}`;
+      const up = ['joy', 'angry', 'surprise'].includes(ex);
+      const fr = up ? `<path d="M236,332 Q282,322 280,244 L242,232 Q236,288 206,312Z" fill="#17131a" stroke="${OL}" stroke-width="2"/><ellipse cx="261" cy="240" rx="20" ry="8" fill="#e10620" stroke="${OL}" stroke-width="2" transform="rotate(16 261 240)"/>${hand(260, 224, sk, ex === 'angry' ? 'fist' : 'open')}` : '';
+      return { mid: sl + (up ? '' : mir(sl)), front: fr };
+    },
+    r(ex, sk) {
+      const bangle = (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="none" stroke="#ffd24a" stroke-width="4"/>`;
+      const hip = limb('M68,330 Q18,396 76,444', 20, sk) + bangle(46, 400) + hand(80, 446, sk, 'fist');
+      const up = ['joy', 'smile', 'shy'].includes(ex);
+      return { mid: hip + (up ? '' : limb('M232,330 Q268,400 240,472', 20, sk) + hand(238, 478, sk, 'fist')), front: up ? limb('M234,334 Q292,360 258,276', 20, sk) + bangle(275, 322) + hand(256, 266, sk, ex === 'shy' ? 'fist' : 'peace') : '' };
+    },
+    m(ex, sk) {
+      const c = '#14141a', o = '#4a4a58';
+      if (ex === 'angry' || ex === 'sharp') return { mid: limb('M62,338 Q52,428 186,412', 28, c, o) + limb('M238,338 Q250,440 112,430', 28, c, o) + hand(192, 410, sk, 'fist', 10) + hand(106, 432, sk, 'fist', 10), front: '' };
+      const up = ['joy', 'surprise', 'smile'].includes(ex);
+      const pk = '<path d="M74,452 l30,8 M226,452 l-30,8" stroke="#4a4a58" stroke-width="3"/>';
+      return { mid: limb('M60,336 Q30,410 88,470', 28, c, o) + (up ? '' : limb('M240,336 Q270,410 212,470', 28, c, o)) + pk, front: up ? limb('M240,340 Q290,372 264,296', 28, c, o) + hand(262, 280, sk, 'open') : '' };
+    },
+    s(ex, sk) {
+      const c = '#ece2e4', o = '#b8a8b0';
+      if (ex === 'sharp') return { mid: limb('M70,350 Q52,420 78,486', 26, c, o), front: limb('M230,350 Q288,340 246,252', 26, c, o) + hand(238, 236, sk, 'point', 10) };
+      if (ex === 'joy' || ex === 'surprise') return { mid: '', front: limb('M70,350 Q36,410 104,318', 26, c, o) + limb('M230,350 Q264,410 196,318', 26, c, o) + hand(108, 304, sk, 'fist', 10) + hand(192, 304, sk, 'fist', 10) };
+      return { mid: limb('M70,350 Q46,432 130,424', 26, c, o) + limb('M230,350 Q254,432 170,424', 26, c, o) + hand(141, 420, sk, 'fist', 10) + hand(159, 420, sk, 'fist', 10), front: '' };
+    }
+  };
   const BIG = 'translate(150 264) scale(1.17) translate(-150 -264)';
   function char(k, ex, crop) {
-    const c = CH[k], p = PART[k], x = EX[ex] || EX.normal;
+    const c = CH[k], p = PART[k], x = EX[ex] || EX.normal, ar = ARMS[k](ex, c.skin);
     const by = 150 + (x.by || 0);
     const brow = (cx, s) => `<path d="M${cx - 14},${by} L${cx + 14},${by}" stroke="${c.brow}" stroke-width="4" stroke-linecap="round" transform="rotate(${s * x.b} ${cx} ${by})"/>`;
     const tilt = { shy: 'rotate(4 150 250)', angry: 'rotate(-3 150 250)', sad: 'rotate(-4 150 250) translate(0,4)', joy: 'translate(0,-5)', surprise: 'translate(0,-4)', sharp: 'rotate(-2 150 250)' }[ex] || '';
     const bl = x.bl ? `<g fill="#ff5a72" opacity="${0.55 * x.bl}"><ellipse cx="110" cy="206" rx="15" ry="8"/><ellipse cx="190" cy="206" rx="15" ry="8"/></g>${x.bl >= 1 ? '<g stroke="#ff5a72" stroke-width="2" opacity=".8"><path d="M102,203 l-4,7 M110,203 l-4,7 M118,203 l-4,7 M182,203 l-4,7 M190,203 l-4,7 M198,203 l-4,7"/></g>' : ''}` : '';
     return `<svg class="ch ch-${k}" viewBox="${crop ? '36 4 228 250' : '0 0 300 520'}" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax ${crop ? 'slice' : 'meet'}">
 <defs><linearGradient id="ir${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.eye[1]}"/><stop offset="1" stop-color="${c.eye[0]}"/></linearGradient>${p.defs}</defs>
-<g class="body"><g transform="${BIG}">${p.back}</g><rect x="138" y="236" width="24" height="34" fill="${c.skin}"/><path d="M138,252 Q150,262 162,252 V244 H138Z" fill="rgba(120,40,50,.18)"/>${p.body}
-<g transform="${BIG} ${tilt}"><path d="M88,170 Q86,232 150,254 Q214,232 212,170 Q212,102 150,102 Q88,102 88,170Z" fill="${c.skin}"/>
+<g class="body"><g transform="${BIG}" stroke="${OL}" stroke-width="1.6" stroke-linejoin="round">${p.back}</g><rect x="138" y="236" width="24" height="34" fill="${c.skin}"/><path d="M138,252 Q150,262 162,252 V244 H138Z" fill="rgba(120,40,50,.18)"/><g stroke="${OL}" stroke-width="1.6" stroke-linejoin="round">${p.body}</g>${ar.mid}${p.fur}
+<g transform="${BIG} ${tilt}"><path d="M88,170 Q86,232 150,254 Q214,232 212,170 Q212,102 150,102 Q88,102 88,170Z" fill="${c.skin}" stroke="${OL}" stroke-width="1.6"/>
+<path d="M90,150 Q150,140 210,150 L210,180 Q150,160 90,180Z" fill="rgba(170,60,90,.16)"/>
 ${bl}<g class="eyes">${eye(121, 186, c, x, 'e' + k + x.e + 'l', -1)}${eye(179, 186, c, x, 'e' + k + x.e + 'r', 1)}</g>
 <path d="M149,208 l2,3" stroke="rgba(120,40,50,.5)" stroke-width="2" stroke-linecap="round"/>${mouth(x.m, c)}
-${p.front}${brow(121, 1)}${brow(179, -1)}${p.acc}${mark(x.fx)}</g></g></svg>`;
+<g stroke="${OL}" stroke-width="1.6" stroke-linejoin="round">${p.front}</g>
+<path d="M98,122 Q150,96 202,122 Q150,110 98,122Z" fill="${p.gloss}" opacity=".7"/><path d="M112,150 q4,-22 14,-34 M188,150 q-4,-22 -14,-34 M150,152 v-26" stroke="${OL}" stroke-width="1.2" fill="none" opacity=".28"/>
+${brow(121, 1)}${brow(179, -1)}${p.acc}${mark(x.fx)}</g>${ar.front}</g></svg>`;
   }
 
   // ---------------- 敵「ずれ者」 ----------------

@@ -2,9 +2,9 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>ユラと真夜中の共鳴</title>
-<meta name="claude:search" content="ユラと真夜中の共鳴は、ブラウザで遊ぶ短編の恋愛シミュレーション×ターン制バトルRPG。7日間、街を歩いてヒロインたちと会話し、夜は光の大きさと音の高さを合わせる共鳴バトルで「ずれ者」を鎮める。黒と赤を基調にしたビジュアルノベル風の画面で、音楽と効果音はすべてその場で生成される。A Japanese visual novel and rhythm-flavored turn-based battle game.">
+<meta name="claude:search" content="ユラと真夜中の共鳴は、ブラウザで遊ぶ短編の恋愛シミュレーション×ターン制バトルRPG。7日間、街を歩いてヒロインたちと会話し、夜は音楽の拍に合わせて光をタップするリズム式の共鳴バトルで「ずれ者」を鎮める。黒と赤を基調にしたビジュアルノベル風の画面で、音楽と効果音はすべてその場で生成される。A Japanese visual novel and rhythm-flavored turn-based battle game.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -37,19 +37,7 @@
     </div>
     <div class="panel" id="bpanel">
       <div class="bhint" id="bhint"></div>
-      <div class="prow">
-        <div class="prev"><canvas id="bprev" width="260" height="170"></canvas><div id="bfore"></div></div>
-        <div class="sel">
-          <div class="srow" id="rowL"></div>
-          <div class="slink" id="slink"><i></i><i></i><i></i></div>
-          <div class="srow" id="rowP"></div>
-        </div>
-        <div class="tcol">
-          <div class="techs" id="btechs"></div>
-          <div class="tdesc" id="btdesc"></div>
-        </div>
-        <button id="bgo"><b>放つ</b><span>SPACE</span></button>
-      </div>
+      <div class="bplay" id="bplay"><canvas id="bhw"></canvas><div class="bcards" id="bcards"></div></div>
     </div>
   </div>
   <div id="title" class="scr hide"></div>
@@ -66,6 +54,7 @@
 <script src="js/audio.js"></script>
 <script src="js/art.js"></script>
 <script src="js/story.js"></script>
+<script src="js/fx.js"></script>
 <script src="js/battle.js"></script>
 <script src="js/game.js"></script>
 </body>

@@ -198,12 +198,18 @@ ${w && (st > 0 || w === 'y') ? `<div class="lf">${Art.char(w, 'smile', true)}</d
 <div class="mrow"><label>効果音</label><input type="range" min="0" max="100" value="${CFG.sfx * 100}" data-r="sfx"></div>
 <div class="mrow"><label>ミュート</label>${seg('mute', [[false, 'OFF'], [true, 'ON']])}</div>
 <div class="mrow"><label>演出の強さ</label>${seg('fx', [[0, '弱（揺れ・点滅を抑える）'], [1, '標準'], [2, '強']])}</div>
-<div class="mrow"><label>文字の速さ</label>${seg('speed', [[50, 'ゆっくり'], [28, '標準'], [10, '速い']])}</div>`,
+<div class="mrow"><label>文字の速さ</label>${seg('speed', [[50, 'ゆっくり'], [28, '標準'], [10, '速い']])}</div>
+<div class="mrow"><label>リズム判定</label>${seg('easy', [[false, 'ふつう'], [true, 'やさしい']])}</div>
+<div class="mrow"><label>判定補正<br><small id="offv">${CFG.off > 0 ? '+' : ''}${CFG.off}ms</small></label><input type="range" min="-200" max="200" step="10" value="${CFG.off}" data-o="off"></div>
+<p style="font-size:12px;color:#c8b4b6;margin:-6px 0 8px 122px">早く叩いてしまう／音が遅れて聞こえる（Bluetooth等）ときは＋へ</p>
+<div class="mrow"><label>画面下の余白</label>${seg('pad', [[0, 'なし'], [40, '小'], [90, '大']])}</div>
+<p style="font-size:12px;color:#c8b4b6;margin:-6px 0 0 122px">スマホで画面の下が切れるときに</p>`,
       e => { const b = e.target.closest('[data-k]'); if (!b) return; let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : +v; CFG[b.dataset.k] = v; saveCfg(); AudioSys.sfx('ui'); draw(); });
     draw();
-    $('#modal').oninput = e => { const r = e.target.dataset.r; if (r) { CFG[r] = e.target.value / 100; saveCfg(); } };
+    $('#modal').oninput = e => { const r = e.target.dataset.r; if (r) { CFG[r] = e.target.value / 100; saveCfg(); } if (e.target.dataset.o) { CFG.off = +e.target.value; $('#offv').textContent = (CFG.off > 0 ? '+' : '') + CFG.off + 'ms'; saveCfg(); } };
   }
-  function saveCfg() { store.set('mr_cfg', CFG); AudioSys.apply(); }
+  function fit() { const v = window.visualViewport; document.documentElement.style.setProperty('--h', (v ? v.height : window.innerHeight) + 'px'); document.documentElement.style.setProperty('--pad', (CFG.pad || 0) + 'px'); setTimeout(() => window.dispatchEvent(new Event('resize')), 30); }
+  function saveCfg() { store.set('mr_cfg', CFG); AudioSys.apply(); document.documentElement.style.setProperty('--pad', (CFG.pad || 0) + 'px'); }
 
   // ---------- タイトル・エンディング・おまけ ----------
   function showTitle() {
@@ -264,7 +270,7 @@ ${meta.cleared ? '<button data-a="omake">おまけ<small>EXTRA</small></button>'
 
   // ---------- 起動 ----------
   function boot() {
-    Object.assign(CFG, store.get('mr_cfg') || {});
+    Object.assign(CFG, store.get('mr_cfg') || {}); fit(); if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { document.documentElement.style.setProperty('--h', window.visualViewport.height + 'px'); }); window.addEventListener('orientationchange', () => setTimeout(fit, 300));
     if (/[?&]fast/.test(location.search)) TS = 0.02;
     const fill = $('#ldfill'), txt = $('#ldtxt'); let p = 0;
     const steps = [() => Art.char('y', 'smile'), () => Art.char('r', 'smile'), () => Art.char('m', 'smile'), () => Art.char('s', 'smile'), () => Art.bg('shrine', 'night'), () => Art.enemy('void')];

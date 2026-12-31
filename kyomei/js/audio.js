@@ -1,12 +1,12 @@
 'use strict';
 // 設定と時間倍率（テスト用に TS を小さくできる）
-const CFG = { master: 0.8, music: 0.55, sfx: 0.9, mute: false, fx: 1, speed: 28 };
+const CFG = { master: 0.8, music: 0.55, sfx: 0.9, mute: false, fx: 1, speed: 28, easy: false, off: 0, pad: 0 };
 let TS = 1;
 const sleep = ms => new Promise(r => setTimeout(r, ms * TS));
 
 // ---------------- Web Audio：BGMも効果音もすべて生成 ----------------
 const AudioSys = (() => {
-  let ctx = null, master, musBus, sfxBus, noiseBuf, songBus = null, timer = null, step = 0, nextT = 0, curName = null, cur = null;
+  let ctx = null, master, musBus, sfxBus, noiseBuf, songBus = null, timer = null, step = 0, nextT = 0, curName = null, cur = null, gridT0 = 0;
   const beatCbs = [];
   const m2f = m => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -110,8 +110,8 @@ const AudioSys = (() => {
   const SONGS = {
     daily: { bpm: 92, fn: (s, t, d, b) => daily(s, t, d, b, false), title: '午後のずれ（日常）' },
     night: { bpm: 126, fn: night, title: '赤いロータリー（夜の街）' },
-    battle: { bpm: 172, fn: (s, t, d, b) => battle(s, t, d, b, false), title: '共鳴戦（バトル）' },
-    boss: { bpm: 180, fn: (s, t, d, b) => battle(s, t, d, b, true), title: '無音（決戦）' },
+    battle: { bpm: 150, fn: (s, t, d, b) => battle(s, t, d, b, false), title: '共鳴戦（バトル）' },
+    boss: { bpm: 158, fn: (s, t, d, b) => battle(s, t, d, b, true), title: '無音（決戦）' },
     yura: { bpm: 70, fn: (s, t, d, b) => yura(s, t, d, b, false), title: '朱鐘（ユラ）' },
     title: { bpm: 76, fn: (s, t, d, b) => yura(s, t, d, b, true), title: '真夜中の共鳴（タイトル）' },
     ending: { bpm: 78, fn: (s, t, d, b) => daily(s, t, d, b, true), title: '半拍おくれ（エンディング）' }
@@ -121,7 +121,7 @@ const AudioSys = (() => {
     if (!ctx || !cur) return;
     try {
       const d = 60 / cur.bpm / 4;
-      if (nextT < ctx.currentTime - 0.3) nextT = ctx.currentTime + 0.05;
+      if (nextT < ctx.currentTime - 0.3) { const nt = ctx.currentTime + 0.05; gridT0 += nt - nextT; nextT = nt; }
       while (nextT < ctx.currentTime + 0.14) {
         cur.fn(step, nextT, d, songBus);
         if (step % 4 === 0) { const b = step / 4, dl = Math.max(0, (nextT - ctx.currentTime) * 1000); setTimeout(() => beatCbs.forEach(f => { try { f(b); } catch (e) { } }), dl); }
@@ -137,7 +137,7 @@ const AudioSys = (() => {
       clearInterval(timer); cur = null; songBus = null;
       if (!name || !SONGS[name]) return;
       songBus = ctx.createGain(); songBus.gain.value = 0.0001; songBus.gain.setTargetAtTime(1, ctx.currentTime + 0.1, 0.2); songBus.connect(musBus);
-      cur = SONGS[name]; step = 0; nextT = ctx.currentTime + 0.25; timer = setInterval(tick, 25);
+      cur = SONGS[name]; step = 0; nextT = ctx.currentTime + 0.25; gridT0 = nextT; timer = setInterval(tick, 25);
     } catch (e) { }
   }
 
@@ -180,8 +180,15 @@ const AudioSys = (() => {
     stamp() { const t = ctx.currentTime; osc('square', 220, t, 0.12, 0.25, sfxBus, { lp: 1800 }); noise(t, 0.08, 0.3, sfxBus, { f: 1500 }); },
     bigbell() { const t = ctx.currentTime;[1, 2, 2.76, 4.1, 5.4].forEach((m, i) => osc('sine', 110 * m, t, 3.2 - i * 0.4, 0.3 / (i + 1), sfxBus, { a: 0.003 })); noise(t, 0.05, 0.3, sfxBus, { type: 'lowpass', f: 1500 }); },
     kakutei() { const t = ctx.currentTime;[523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, i) => { osc('square', f, t + i * 0.05, 0.5, 0.07, sfxBus, { lp: 4000 }); osc('sine', f * 1.5, t + i * 0.05, 0.5, 0.05, sfxBus); }); },
+    tap(l) { osc('sine', [1320, 587, 110][l], ctx.currentTime, 0.05, 0.06, sfxBus); },
+    miss() { const t = ctx.currentTime; osc('sawtooth', 140, t, 0.16, 0.16, sfxBus, { slide: 70, lp: 900 }); noise(t, 0.1, 0.12, sfxBus, { type: 'bandpass', f: 500, q: 3 }); },
     chime() { const t = ctx.currentTime; osc('sine', 2093, t, 0.6, 0.12, sfxBus); osc('sine', 3136, t + 0.02, 0.5, 0.06, sfxBus); }
   };
   function sfx(name, arg) { if (!ctx || !S[name]) return; try { S[name](arg); } catch (e) { } }
-  return { init, apply, play, sfx, onBeat: f => beatCbs.push(f), songs: () => Object.keys(SONGS).map(k => [k, SONGS[k].title]), cur: () => curName };
+  const running = () => ctx && ctx.state === 'running';
+  // いま耳に届いている時刻（出力の遅れを引く）。音が使えないときは普通の時計
+  const now = () => running() ? ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) : performance.now() / 1000;
+  const grid = () => running() && cur ? { t0: gridT0, beat: 60 / cur.bpm } : { t0: 0, beat: 0.4 };
+  function duck(v) { try { if (songBus) songBus.gain.setTargetAtTime(v, ctx.currentTime, 0.12); } catch (e) { } }
+  return { init, apply, play, sfx, now, grid, duck, onBeat: f => beatCbs.push(f), songs: () => Object.keys(SONGS).map(k => [k, SONGS[k].title]), cur: () => curName };
 })();
