@@ -86,7 +86,7 @@ const Game = (() => {
     const p = c.split('|'); let name = '', text = c, who = null;
     if (p.length === 2) { name = p[0] === 'p' ? S.name : '？？？'; text = p[1]; $('#sprite').classList.toggle('dim', !!spKey); }
     else if (p.length === 3) { who = p[0]; name = Story.HERO[who].name; text = p[2]; setSprite(who, p[1]); }
-    else $('#sprite').classList.toggle('dim', !!spKey);
+    else { const sp = $('#sprite'); sp.classList.remove('dim', 'talk'); if (spKey && !skip) { void sp.offsetWidth; sp.classList.add('talk'); } }
     text = text.replace(/\{n\}/g, S.name);
     $('#tname').textContent = name; const tt = $('#ttext'); tt.classList.toggle('nar', !name);
     log.push([name, text]); if (log.length > 150) log.shift();

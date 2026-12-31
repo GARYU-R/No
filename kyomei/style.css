@@ -22,14 +22,20 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 @keyframes spin{from{transform:translateY(30px) scale(.96);opacity:0}to{transform:none;opacity:1}}
 @keyframes hop{0%{transform:none}40%{transform:translateY(-14px) scale(1.02)}100%{transform:none}}
 .ch .body{animation:breath 3.6s ease-in-out infinite;transform-origin:150px 520px}
-@keyframes breath{0%,100%{transform:scale(1)}50%{transform:scale(1.012,1.006) translateY(-1.5px)}}
-.ch .sway{animation:sway 4.2s ease-in-out infinite;transform-origin:150px 90px}
-.ch .sway2{animation:sway 3.1s ease-in-out infinite reverse;transform-origin:150px 120px}
-@keyframes sway{0%,100%{transform:rotate(-1.4deg)}50%{transform:rotate(1.4deg)}}
-.ch .eyes{animation:blink 4.6s infinite;transform-origin:150px 184px}
+@keyframes breath{0%,100%{transform:scale(1)}50%{transform:scale(1.01,1.006) translateY(-1.5px)}}
+.ch .headg{animation:nod 3.6s ease-in-out infinite;transform-origin:150px 200px}
+@keyframes nod{0%,100%{transform:rotate(-.5deg)}50%{transform:rotate(.6deg) translateY(.8px)}}
+.ch .sway{animation:sway 4.2s ease-in-out infinite;transform-origin:0 -40px}
+.ch .sway2{animation:sway 3.1s ease-in-out infinite reverse;transform-origin:0 -30px}
+.ch .sway3{animation:sway3 3.8s ease-in-out infinite;transform-origin:150px 240px}
+@keyframes sway{0%,100%{transform:rotate(-1.3deg)}50%{transform:rotate(1.3deg)}}
+@keyframes sway3{0%,100%{transform:rotate(-.6deg)}50%{transform:rotate(.7deg)}}
+.ch .blink{animation:blink 4.6s infinite}
 @keyframes blink{0%,94%,100%{transform:scaleY(1)}96.5%{transform:scaleY(.08)}}
-.ch .jig{animation:jig 2.2s ease-in-out infinite;transform-origin:212px 108px}
-@keyframes jig{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
+.ch .gaze{animation:gaze 3.4s ease-in-out infinite}
+@keyframes gaze{0%,55%,100%{transform:none}65%,90%{transform:translateX(-2.5px)}}
+.ch .jig{animation:jig 2.2s ease-in-out infinite}
+@keyframes jig{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
 .ch .tw{animation:tw 1.6s ease-in-out infinite}
 @keyframes tw{0%,100%{opacity:.2}50%{opacity:1}}
 
@@ -332,3 +338,19 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   .tc{padding:4px 6px 4px 22px}.tc em{font-size:10px}.tc svg{height:20px}
 }
 @media (max-height:520px){.tc em{display:none}}
+
+.ehud .brk{position:relative;height:13px;margin-top:3px;background:#1a1206;border:1px solid #6a5210;transform:skewX(-12deg);overflow:hidden}
+.ehud .brk i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#c8860a,#ffd24a);transition:width .15s}
+.ehud .brk b{position:absolute;inset:0;font-size:9px;line-height:12px;letter-spacing:.2em;color:#fff;text-align:center;text-shadow:0 0 3px #000}
+.ehud .brk.on i{background:#fff;animation:tw .3s infinite}.ehud .brk.on b{color:#000;text-shadow:none}
+.bres .rank{font-size:84px;line-height:1;font-style:italic;font-weight:900;color:#fff;text-shadow:5px 5px 0 var(--red);animation:kaku .4s}
+.bres .rank.rS{color:var(--gold);text-shadow:5px 5px 0 var(--red),0 0 40px var(--gold)}
+/* ---------- 背景とキャラのなじみ ---------- */
+#bg svg{filter:blur(1.6px) brightness(.8) saturate(1.1)}
+#bg::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,rgba(255,60,80,.16),transparent 46%),radial-gradient(ellipse at 50% 50%,transparent 45%,rgba(0,0,0,.75))}
+#sprite::before{content:"";position:absolute;left:-12%;right:-12%;bottom:-2%;height:12%;background:radial-gradient(ellipse,rgba(0,0,0,.7),transparent 68%);pointer-events:none}
+#sprite svg{filter:drop-shadow(0 0 2px rgba(255,220,225,.55)) drop-shadow(0 0 20px rgba(255,18,48,.38))}
+#sprite.talk svg{animation:talk .42s ease-in-out 2}
+@keyframes talk{0%,100%{transform:none}50%{transform:translateY(-5px)}}
+.cutin .cface{right:8%;top:-8%;height:128%;aspect-ratio:1/1}
+@media (max-width:720px){.cutin .cface{right:-22%;top:0;height:112%}.cutin .cname{max-width:52%}}
